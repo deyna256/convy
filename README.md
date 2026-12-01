@@ -151,6 +151,7 @@ convy is in alpha. The Python API and the format of runs may change before 1.0. 
 |---|---|
 | [Connect an agent](https://github.com/deyna256/convy/blob/main/docs/agents.md) | JSON agents, your own classes, tokens, certificates |
 | [Scenarios](https://github.com/deyna256/convy/blob/main/docs/scenarios.md) | how to write them, verdicts, `convy run` options |
+| [The simulated user](https://github.com/deyna256/convy/blob/main/docs/users.md) | the built-in user, scripted users, replay, failures |
 | [The judge](https://github.com/deyna256/convy/blob/main/docs/judge.md) | how sure it is, `--trust`, your own judge |
 | [Runs](https://github.com/deyna256/convy/blob/main/docs/runs.md) | the run folder, stop and resume, exit codes |
 | [The report](https://github.com/deyna256/convy/blob/main/docs/report.md) | runs workspace, scenario details, two-run CLI comparison |

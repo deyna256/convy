@@ -31,7 +31,7 @@ from convy.bench import (
     RunSpec,
 )
 from convy.dialog import ChatJudge, Failed, NoVerdict, Verdict
-from convy.fakes import FakeModel, MemoryJournal
+from convy.fakes import FakeModel, FakeUser, MemoryJournal
 from convy.model import Models
 from convy.project import Project, ProjectAgent
 from convy.report import Comparison, Run, Runs, Summary
@@ -233,7 +233,7 @@ class RunCommand(BaseModel):
         """A bench for one agent, with models of its own and its limits: a fake model's replies
         run on across its calls, and a project's models are built fresh by running `models.py`."""
         if self.smoke:
-            user = FakeModel("Hello! What can you help me with?", "Thank you!")
+            user = FakeUser("Hello! What can you help me with?", "Thank you!")
             judge = ChatJudge(FakeModel('{"claims": [{"pass": true, "reason": "smoke"}]}'))
             return Bench((SMOKE,), Models(user, judge))
         scenarios = tuple(Matching(project.scenarios(), self.scenarios))

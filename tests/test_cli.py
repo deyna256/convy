@@ -18,11 +18,11 @@ from convy.scenario import Outcome
 
 # Every scenario of the template has two claims, so the fake judge decides two.
 FAKE_MODELS = """
-from convy import ChatJudge, Models
-from convy.fakes import FakeModel
+from convy import ChatJudge, Models, UserFinished
+from convy.fakes import FakeModel, FakeUser
 
 models = Models(
-    user=FakeModel("Hello!", "###STOP###"),
+    user=FakeUser("Hello!", UserFinished()),
     judge=ChatJudge(
         FakeModel('{"claims": [{"pass": true, "reason": "ok"}, {"pass": true, "reason": "ok"}]}')
     ),
@@ -122,6 +122,22 @@ def test_a_run_writes_its_folder_and_the_report(project: Path, capsys):
     assert f"echo: run {folder.name}, 3 scenarios, 2 attempts each" in out
     assert out.count("✓") == 6
     assert out.endswith(f"report: {folder.relative_to(project) / 'report.html'}\n")
+
+
+def test_a_custom_users_name_goes_into_the_run(project: Path):
+    (project / "models.py").write_text(
+        "from convy import Claim, Models, UserFinished\n"
+        "from convy.fakes import FakeJudge\n"
+        "class Custom:\n"
+        "    name = 'custom-v1'\n"
+        "    async def next(self, transcript, instructions):\n"
+        "        return UserFinished()\n"
+        "models = Models(Custom(), FakeJudge((Claim(True), Claim(True))))\n"
+    )
+    assert convy("run", "echo", "--scenarios", "clarify-*") == 0
+    (folder,) = runs(project, "echo")
+    file = msgspec.json.decode((folder / "run.json").read_bytes(), type=RunFile)
+    assert file.spec.user == "custom-v1"
 
 
 @pytest.mark.parametrize(
@@ -225,7 +241,7 @@ version = "1"
 """
 
 # The user talks until the turns run out, so every attempt reaches the agent, even after a stop.
-TALKATIVE = FAKE_MODELS.replace('FakeModel("Hello!", "###STOP###")', 'FakeModel("Hello!")')
+TALKATIVE = FAKE_MODELS.replace('FakeUser("Hello!", UserFinished())', 'FakeUser("Hello!")')
 
 
 def started_run(
@@ -426,11 +442,11 @@ def test_compare_names_a_run_it_cannot_find(project: Path, capsys):
 
 
 UNSURE_MODELS = """
-from convy import Claim, Confidence, Models, Reason
-from convy.fakes import FakeJudge, FakeModel
+from convy import Claim, Confidence, Models, Reason, UserFinished
+from convy.fakes import FakeJudge, FakeUser
 
 unsure = Claim(True, Reason("ok"), Confidence(0.5))
-models = Models(user=FakeModel("Hello!", "###STOP###"), judge=FakeJudge((unsure, unsure)))
+models = Models(user=FakeUser("Hello!", UserFinished()), judge=FakeJudge((unsure, unsure)))
 """
 
 
@@ -453,7 +469,7 @@ def test_a_trust_outside_0_to_1_exits_with_2(project: Path, capsys):
 def test_resume_keeps_the_scoring_settings_of_the_run(
     project: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ):
-    talkative = UNSURE_MODELS.replace('FakeModel("Hello!", "###STOP###")', 'FakeModel("Hello!")')
+    talkative = UNSURE_MODELS.replace('FakeUser("Hello!", UserFinished())', 'FakeUser("Hello!")')
     folder = started_run(
         project, monkeypatch, talkative, ("--trust", "0.8", "--claim-threshold", "0.5")
     )
@@ -609,8 +625,8 @@ def test_an_agent_error_wins_over_the_bar(project: Path):
 
 
 BY_ANSWER_MODELS = """
-from convy import Claim, Models
-from convy.fakes import FakeModel
+from convy import Claim, Models, UserFinished
+from convy.fakes import FakeUser
 
 
 class ByAnswer:
@@ -620,7 +636,7 @@ class ByAnswer:
         return tuple(Claim("good" in transcript.as_text()) for _ in claims)
 
 
-models = Models(user=FakeModel("Hello!", "###STOP###"), judge=ByAnswer())
+models = Models(user=FakeUser("Hello!", UserFinished()), judge=ByAnswer())
 """
 
 
@@ -857,8 +873,8 @@ def test_claim_threshold_and_required_flags_agree_in_progress_and_ci(
 ):
     (project / "models.py").write_text(
         "from convy import Claim, Models\n"
-        "from convy.fakes import FakeJudge, FakeModel\n"
-        'models = Models(FakeModel("hi"), FakeJudge((Claim(True), Claim(False))))\n'
+        "from convy.fakes import FakeJudge, FakeUser\n"
+        'models = Models(FakeUser("hi"), FakeJudge((Claim(True), Claim(False))))\n'
     )
     (project / "scenarios" / "scoring.yaml").write_text(
         "id: scoring\nmax_turns: 1\nuser: Ask.\njudge:\n"

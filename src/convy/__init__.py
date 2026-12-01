@@ -37,8 +37,11 @@ from convy.dialog import (
     NoReason,
     NoVerdict,
     Reason,
+    SimulatedUser,
     Transcript,
     Turn,
+    User,
+    UserFinished,
     Verdict,
 )
 from convy.env import Env
@@ -115,6 +118,7 @@ __all__ = [
     "ScenarioRow",
     "Scenarios",
     "Score",
+    "SimulatedUser",
     "StepRow",
     "Table",
     "Tables",
@@ -125,5 +129,7 @@ __all__ = [
     "Transcript",
     "Turn",
     "Usage",
+    "User",
+    "UserFinished",
     "Verdict",
 ]

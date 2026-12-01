@@ -15,8 +15,8 @@ from msgspec import Struct
 
 from convy.agent import Agent, QueuedAgent
 from convy.busy import Patience, Places
-from convy.dialog import PatientJudge
-from convy.model import Models, PatientModel
+from convy.dialog import PatientJudge, PatientUser
+from convy.model import Models
 from convy.scenario import Outcome, Scenario
 
 if sys.platform == "win32":
@@ -105,14 +105,14 @@ class RunSpec(Struct, frozen=True, kw_only=True):
         return tuple(found)
 
     def label_changes(self, version: str, user: str, judge: str) -> tuple[str, ...]:
-        """How the labels the project's code gives itself differ from the run's: the agent's
-        `version` and the models' names, each a reason the run cannot continue unchanged. Known
-        only once the agent and `models.py` are loaded, so `code_changes` comes first."""
+        """How the agent's `version`, user and judge names differ from the run's. Each is a reason
+        not to continue unchanged. Known only once the agent and `models.py` are loaded, so
+        `code_changes` comes first."""
         found = []
         if version != self.version:
             found.append(f"the agent's version is {version!r}, the run has {self.version!r}")
         if user != self.user:
-            found.append(f"the user model is {user!r}, the run has {self.user!r}")
+            found.append(f"the user is {user!r}, the run has {self.user!r}")
         if judge != self.judge:
             found.append(f"the judge model is {judge!r}, the run has {self.judge!r}")
         return tuple(found)
@@ -186,7 +186,7 @@ class Bench(Struct, frozen=True):
         conversations = Places(limits.agent, self.patience, limits.agent_per_minute)
         queued = QueuedAgent(agent, conversations)
         models = Models(
-            PatientModel(
+            PatientUser(
                 self.models.user, Places(limits.user, self.patience, limits.user_per_minute)
             ),
             PatientJudge(

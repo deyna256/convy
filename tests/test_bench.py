@@ -26,12 +26,21 @@ from convy.bench import (
     RunSpec,
 )
 from convy.busy import Busy, Patience
-from convy.dialog import ChatJudge, Claim, NoReason, NoVerdict, Reason, Transcript, Verdict
-from convy.fakes import FakeAgent, FakeJudge, FakeModel, MemoryJournal
+from convy.dialog import (
+    ChatJudge,
+    Claim,
+    NoReason,
+    NoVerdict,
+    Reason,
+    Transcript,
+    UserFinished,
+    Verdict,
+)
+from convy.fakes import FakeAgent, FakeJudge, FakeModel, FakeUser, MemoryJournal
 from convy.model import Models
 from convy.scenario import Outcome, Scenario
 
-MODELS = Models(user=FakeModel("hi"), judge=ChatJudge(FakeModel('{"claims": [{"pass": true}]}')))
+MODELS = Models(user=FakeUser("hi"), judge=ChatJudge(FakeModel('{"claims": [{"pass": true}]}')))
 SCENARIOS = tuple(Scenario(name, 1, "Say hi.", (Requirement("greets"),)) for name in ("a", "b"))
 STARTED = datetime(2026, 10, 6, 14, 5, tzinfo=UTC)
 SPEC = RunSpec(
@@ -63,7 +72,7 @@ async def test_every_scenario_is_played_attempts_times():
 
 async def test_each_participant_does_at_most_its_limit_at_once():
     agent = FakeAgent("hello", delay=0.01)
-    user = FakeModel("hi", delay=0.01)
+    user = FakeUser("hi", delay=0.01)
     judge = FakeJudge((Claim(True, NoReason()),), delay=0.01)
     limits = Limits(agent=3, user=2, judge=1)
     await Bench(SCENARIOS, Models(user, judge), 4, limits).run(agent, MemoryJournal())
@@ -71,18 +80,18 @@ async def test_each_participant_does_at_most_its_limit_at_once():
     assert (agent.peak, user.peak, judge.peak) == (3, 2, 1)
 
 
-async def test_fake_models_and_judges_count_calls_under_way_even_without_a_delay():
-    model, judge = FakeModel("hi"), FakeJudge((Claim(True, NoReason()),))
-    await asyncio.gather(*(model.reply([]) for _ in range(3)))
+async def test_fake_users_and_judges_count_calls_under_way_even_without_a_delay():
+    user, judge = FakeUser("hi"), FakeJudge((Claim(True, NoReason()),))
+    await asyncio.gather(*(user.next(Transcript(), "Say hi") for _ in range(3)))
     await asyncio.gather(*(judge.decide(Transcript(), ("greets",)) for _ in range(3)))
-    assert (model.peak, judge.peak) == (3, 3)
+    assert (user.peak, judge.peak) == (3, 3)
 
 
 async def test_the_judge_does_not_hold_the_agent_place():
     """With one conversation at a time and a slow judge, the next conversation opens while the
     judge decides the last one, so all four decisions are under way at once."""
     judge = FakeJudge((Claim(True, NoReason()),), delay=0.1)
-    bench = Bench(SCENARIOS, Models(FakeModel("hi"), judge), 2, Limits(agent=1))
+    bench = Bench(SCENARIOS, Models(FakeUser("hi"), judge), 2, Limits(agent=1))
     await bench.run(FakeAgent("hello"), MemoryJournal())
     assert judge.peak == 4
 
@@ -110,13 +119,42 @@ async def test_a_failed_attempt_does_not_stop_the_others():
 
 
 async def test_every_participant_waits_for_its_busy_service():
-    user = FakeModel(Busy("429", 0.05), "hi")
+    user = FakeUser(Busy("429", 0.05), "hi")
     judge = FakeJudge(Busy("429", 0.05), (Claim(True, NoReason()),))
     agent = FakeAgent(Busy("429", 0.05), "hello")
     bench = Bench(SCENARIOS, Models(user, judge), patience=Patience(first=0.01))
     outcomes = await bench.run(agent, MemoryJournal())
     assert [o.stop for o in outcomes] == ["max_turns"] * 2
     assert all(isinstance(o.verdict, Verdict) for o in outcomes)
+
+
+async def test_a_user_who_stays_busy_leaves_no_verdict():
+    models = Models(FakeUser(Busy("429")), FakeJudge((Claim(True),)))
+    bench = Bench(SCENARIOS, models, patience=Patience(seconds=0))
+    outcomes = await bench.run(FakeAgent("hello"), MemoryJournal())
+    assert [o.stop for o in outcomes] == ["model_failure"] * 2
+    assert all(isinstance(o.verdict, NoVerdict) for o in outcomes)
+    assert all("fake: Busy: 429" in str(o.verdict) for o in outcomes)
+
+
+class Replayed:
+    name = "replayed"
+
+    async def next(self, transcript: Transcript, instructions: str) -> Message | UserFinished:
+        messages = ("first", "second")
+        turn = len(transcript.turns)
+        return Message(messages[turn]) if turn < len(messages) else UserFinished()
+
+
+async def test_a_transcript_driven_user_replays_each_concurrent_attempt():
+    scenario = Scenario("replay", 4, "Follow the script", (Requirement("works"),))
+    models = Models(Replayed(), FakeJudge((Claim(True),)))
+    outcomes = await Bench((scenario,), models, 5).run(FakeAgent("hello"), MemoryJournal())
+    assert [o.stop for o in outcomes] == ["user_stop"] * 5
+    assert all(
+        [turn.message.text for turn in outcome.transcript.turns] == ["first", "second"]
+        for outcome in outcomes
+    )
 
 
 class Crowded:
@@ -175,12 +213,12 @@ class Clock:
         return [later - earlier for earlier, later in pairwise(sorted(self.times))]
 
 
-class ClockedModel(Clock):
+class ClockedUser(Clock):
     name = "clocked"
 
-    async def reply(self, messages: list[dict[str, str]]) -> str:
+    async def next(self, transcript: Transcript, instructions: str) -> Message:
         self.tick()
-        return "hi"
+        return Message("hi")
 
 
 class ClockedJudge(Clock):
@@ -205,7 +243,7 @@ class ClockedAgent(Clock):
 @pytest.mark.parametrize("participant", ["agent", "user", "judge"])
 async def test_a_participant_keeps_to_its_limit_per_minute(participant: str):
     """Only one participant is limited, so the others do not space its requests for it."""
-    clocks = {"agent": ClockedAgent(), "user": ClockedModel(), "judge": ClockedJudge()}
+    clocks = {"agent": ClockedAgent(), "user": ClockedUser(), "judge": ClockedJudge()}
     limits = Limits(**{f"{participant}_per_minute": 60})  # one request a second
     models = Models(clocks["user"], clocks["judge"])
     await Bench(SCENARIOS, models, 2, limits).run(clocks["agent"], MemoryJournal())
@@ -422,7 +460,7 @@ def test_a_run_that_does_not_say_its_convy_is_not_resumed():
     ("now", "reason"),
     [
         (("2", "fake", "fake"), "the agent's version is '2', the run has '1'"),
-        (("1", "gpt", "fake"), "the user model is 'gpt', the run has 'fake'"),
+        (("1", "gpt", "fake"), "the user is 'gpt', the run has 'fake'"),
         (("1", "fake", "gpt"), "the judge model is 'gpt', the run has 'fake'"),
     ],
 )

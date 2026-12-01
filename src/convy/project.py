@@ -128,6 +128,16 @@ class Project(Struct, frozen=True):
         found = getattr(self.module(self.directory / "models.py"), "models", None)
         if not isinstance(found, Models):
             raise ValueError("models.py: expected `models = Models(user=…, judge=…)`")
+        user = found.user
+        if (
+            not isinstance(getattr(user, "name", None), str)
+            or not user.name
+            or not callable(getattr(user, "next", None))
+        ):
+            raise ValueError(
+                "models.py: expected a user, such as user=SimulatedUser(model), "
+                "with a nonempty `name` and a `next` method"
+            )
         judge = found.judge
         if not isinstance(getattr(judge, "name", None), str) or not callable(
             getattr(judge, "decide", None)

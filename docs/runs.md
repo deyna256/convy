@@ -15,7 +15,7 @@ results/
         └── attempts.jsonl              # a line per attempt
 ```
 
-convy writes each completed attempt to `attempts.jsonl`. The scenario definitions, model names,
+convy writes each completed attempt to `attempts.jsonl`. The scenario definitions, user and judge names,
 agent and convy versions, limits, scoring settings, and hashes of `agents/<agent>.py` and
 `models.py` are saved in `run.json`. A later edit to a scenario leaves old results unchanged.
 
@@ -42,7 +42,7 @@ scenarios, attempt count, timeout, and scoring settings. It skips recorded attem
 errors, and starts any missing attempts from the beginning.
 
 Resume checks the installed convy version and the two file hashes before loading project code.
-It also checks the agent version and model names. If any differ, use the original versions or
+It also checks the agent version and user and judge names. If any differ, use the original versions or
 start a new run. Changes in imported modules such as `gateway.py` and changes to remote services
 can go undetected.
 
