@@ -8,7 +8,7 @@ from msgspec import Struct
 
 from convy.agent import Answer, Conversation, Message, Usage
 from convy.busy import Busy
-from convy.dialog import Claim, Transcript
+from convy.dialog import Claim, Transcript, UserFinished
 from convy.model import ModelFailure
 from convy.scenario import Outcome
 
@@ -111,6 +111,46 @@ class FakeModel:
             case ModelFailure() | Busy():
                 raise step
             case str():
+                return step
+
+
+class FakeUser:
+    """A user that answers from a list of messages, finishes or raises a listed exception.
+
+    The list runs across all calls, and the last step repeats. Its `name` is `"fake"`. Each call
+    takes `delay` seconds; `peak` is the most calls under way at once.
+    """
+
+    name = "fake"
+
+    def __init__(
+        self,
+        *steps: str | Message | UserFinished | ModelFailure | Busy,
+        delay: float = 0,
+    ):
+        if not steps:
+            raise ValueError("FakeUser needs at least one step")
+        self.steps = steps
+        self.delay = delay
+        self.calls: list[tuple[Transcript, str]] = []
+        self.peak = 0
+        self.busy = 0
+
+    async def next(self, transcript: Transcript, instructions: str) -> Message | UserFinished:
+        step = self.steps[min(len(self.calls), len(self.steps) - 1)]
+        self.calls.append((transcript, instructions))
+        self.busy += 1
+        self.peak = max(self.peak, self.busy)
+        try:
+            await asyncio.sleep(self.delay)  # even at 0, other conversations get to run
+        finally:
+            self.busy -= 1
+        match step:
+            case ModelFailure() | Busy():
+                raise step
+            case str():
+                return Message(step)
+            case Message() | UserFinished():
                 return step
 
 

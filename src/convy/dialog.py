@@ -86,18 +86,34 @@ class Transcript(Struct, frozen=True):
         return chat
 
 
-class Finished(Struct, frozen=True):
+class UserFinished(Struct, frozen=True):
     """The simulated user has nothing more to say."""
 
 
+class User(Protocol):
+    """Anything that plays the user in a dialogue."""
+
+    @property
+    def name(self) -> str:
+        """The user's name, written to the run; change it when the user's behavior changes."""
+        ...
+
+    async def next(self, transcript: Transcript, instructions: str) -> Message | UserFinished:
+        """Give the next message or finish, following the scenario's instructions."""
+        ...
+
+
 class SimulatedUser(Struct, frozen=True):
-    """A model that plays a person following a scenario's instructions."""
+    """A chat model that plays a person following a scenario's instructions."""
 
     model: Model
-    instructions: str
 
-    async def next(self, transcript: Transcript) -> Message | Finished:
-        system = USER_PROMPT.format(stop=STOP, instructions=self.instructions)
+    @property
+    def name(self) -> str:
+        return self.model.name
+
+    async def next(self, transcript: Transcript, instructions: str) -> Message | UserFinished:
+        system = USER_PROMPT.format(stop=STOP, instructions=instructions)
         messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": OPENING},
@@ -105,10 +121,24 @@ class SimulatedUser(Struct, frozen=True):
         ]
         text = (await self.model.reply(messages)).strip()
         if STOP in text:
-            return Finished()
+            return UserFinished()
         if not text:
             raise ModelFailure("the simulated user gave an empty message")
         return Message(text)
+
+
+class PatientUser(Struct, frozen=True):
+    """The same user, each next message sent in a place of `places`."""
+
+    user: User
+    places: Places
+
+    @property
+    def name(self) -> str:
+        return self.user.name
+
+    async def next(self, transcript: Transcript, instructions: str) -> Message | UserFinished:
+        return await self.places.call(lambda: self.user.next(transcript, instructions))
 
 
 class Confidence(Struct, frozen=True, tag="confidence"):

@@ -5,11 +5,10 @@ from typing import TYPE_CHECKING, Annotated, Protocol
 import msgspec
 from msgspec import Meta, Struct
 
-from convy.busy import Places
 from convy.http import HttpFailure, JsonEndpoint
 
 if TYPE_CHECKING:  # dialog.py imports this module
-    from convy.dialog import Judge
+    from convy.dialog import Judge, User
 
 
 class ModelFailure(Exception):
@@ -67,41 +66,8 @@ class OpenAiModel(Struct, frozen=True):
         return text
 
 
-class Contained(Struct, frozen=True):
-    """The same model, whose own bugs are its failures too: any error of `reply` is `ModelFailure`,
-    so a model's bug is never blamed on the agent and never stops a run."""
-
-    model: Model
-
-    @property
-    def name(self) -> str:
-        return self.model.name
-
-    async def reply(self, messages: list[dict[str, str]]) -> str:
-        try:
-            return await self.model.reply(messages)
-        except ModelFailure:
-            raise
-        except Exception as error:  # a model is user code too: any bug is a failed model
-            raise ModelFailure(f"{self.name}: {type(error).__name__}: {error}") from error
-
-
-class PatientModel(Struct, frozen=True):
-    """The same model, each reply sent in a place of `places`, which waits for a busy service."""
-
-    model: Model
-    places: Places
-
-    @property
-    def name(self) -> str:
-        return self.model.name
-
-    async def reply(self, messages: list[dict[str, str]]) -> str:
-        return await self.places.call(lambda: self.model.reply(messages))
-
-
 class Models(Struct, frozen=True):
-    """The model that plays the user, and the judge."""
+    """The simulated user and the judge."""
 
-    user: Model
+    user: "User"
     judge: "Judge"

@@ -23,8 +23,9 @@ from convy import (
     RunSpec,
     Scenario,
     TimeLimited,
+    UserFinished,
 )
-from convy.fakes import Echo, FakeJudge, FakeModel
+from convy.fakes import Echo, FakeJudge, FakeUser
 
 scenario = Scenario(
     id="greet",
@@ -33,7 +34,7 @@ scenario = Scenario(
     claims=(Requirement("The agent answered the greeting", required=True),),
 )
 models = Models(
-    user=FakeModel("Hello!", "Thank you!", "###STOP###"),
+    user=FakeUser("Hello!", "Thank you!", UserFinished()),
     judge=FakeJudge((Claim(True, Reason("it answered")),)),
 )
 limits = Limits(agent=2, user=4, judge=1, judge_per_minute=50)
@@ -68,7 +69,7 @@ Open `results/index.html` to [compare runs](report.md#runs-workspace), or open a
 `Comparison(before, after).check()`. It returns the summary text and a boolean that is true
 when the check fails. To analyze runs in pandas or polars, see [Results as data](results.md).
 
-Replace `Echo()` with your agent and the fake models with your [user model and judge](judge.md).
+Replace `Echo()` with your agent and the fakes with your [user](users.md) and [judge](judge.md).
 Use `Bench(..., patience=Patience(seconds=300))` to change the default 120-second retry budget
 for busy services. `RunJournal.play` raises `RunInUse` if another process holds the run lock.
 

@@ -3,12 +3,12 @@
 The judge decides whether each claim holds for a dialogue. Set it in `models.py`.
 
 ```python
-from convy import ChatJudge, Models, OpenAiModel
+from convy import ChatJudge, Models, OpenAiModel, SimulatedUser
 
 from gateway import gateway
 
 models = Models(
-    user=OpenAiModel(gateway, "gpt-4.1-mini"),
+    user=SimulatedUser(OpenAiModel(gateway, "gpt-4.1-mini")),
     judge=ChatJudge(OpenAiModel(gateway, "gpt-4.1-mini")),
 )
 ```

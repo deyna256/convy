@@ -130,8 +130,8 @@ def test_a_name_with_dot_dot_inside_still_loads(tmp_path: Path):
 def test_models_come_from_models_py(tmp_path: Path):
     write(
         tmp_path / "models.py",
-        "from convy import Models\nfrom convy.fakes import FakeJudge, FakeModel\n"
-        "models = Models(user=FakeModel('hi'), judge=FakeJudge(()))\n",
+        "from convy import Models\nfrom convy.fakes import FakeJudge, FakeUser\n"
+        "models = Models(user=FakeUser('hi'), judge=FakeJudge(()))\n",
     )
     assert isinstance(Project(tmp_path).models(), Models)
     write(tmp_path / "models.py", "models = 1\n")
@@ -142,11 +142,43 @@ def test_models_come_from_models_py(tmp_path: Path):
 def test_a_model_given_as_the_judge_is_named(tmp_path: Path):
     write(
         tmp_path / "models.py",
-        "from convy import Models\nfrom convy.fakes import FakeModel\n"
-        "models = Models(user=FakeModel('hi'), judge=FakeModel('{}'))\n",
+        "from convy import Models\nfrom convy.fakes import FakeModel, FakeUser\n"
+        "models = Models(user=FakeUser('hi'), judge=FakeModel('{}'))\n",
     )
     with pytest.raises(ValueError, match=r"expected a judge, such as judge=ChatJudge\(model\)"):
         Project(tmp_path).models()
+
+
+@pytest.mark.parametrize(
+    "user",
+    [
+        "FakeModel('hi')",
+        "type('EmptyName', (), {'name': '', 'next': lambda: None})()",
+        "type('NoNext', (), {'name': 'custom'})()",
+    ],
+)
+def test_an_invalid_user_is_rejected(tmp_path: Path, user: str):
+    write(
+        tmp_path / "models.py",
+        "from convy import Models\nfrom convy.fakes import FakeJudge, FakeModel\n"
+        f"models = Models(user={user}, judge=FakeJudge(()))\n",
+    )
+    with pytest.raises(ValueError, match=r"models.py: expected a user.*SimulatedUser\(model\)"):
+        Project(tmp_path).models()
+
+
+def test_a_custom_user_loads_through_its_public_contract(tmp_path: Path):
+    write(
+        tmp_path / "models.py",
+        "from convy import Models, UserFinished\n"
+        "from convy.fakes import FakeJudge\n"
+        "class Custom:\n"
+        "    name = 'custom'\n"
+        "    async def next(self, transcript, instructions):\n"
+        "        return UserFinished()\n"
+        "models = Models(user=Custom(), judge=FakeJudge(()))\n",
+    )
+    assert Project(tmp_path).models().user.name == "custom"
 
 
 def test_project_files_import_a_module_of_the_project(

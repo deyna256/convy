@@ -100,7 +100,7 @@ if response.status_code == 429:
 On a busy turn, convy retries and reduces the number of concurrent conversations. The default
 retry budget is two minutes from the first refusal. Waiting between tries adds nothing to
 the reported answer time or the turn timeout. If the agent stays busy, the attempt gets no
-verdict and is excluded from the pass rate. Custom models and judges can also raise `Busy`.
+verdict and is excluded from the pass rate. Custom users, models and judges can also raise `Busy`.
 `JsonAgent` and `OpenAiModel` do this automatically for HTTP 429 and 503.
 
 ## A client without async
@@ -313,5 +313,5 @@ works when the agent connects.
 
 ## convy's own models
 
-Configure the simulated user and the judge in `models.py`. The agent's model belongs in
-the agent's own configuration. See [The judge](judge.md) for an example.
+Configure the [simulated user](users.md) and the [judge](judge.md) in `models.py`. The agent's
+model belongs in the agent's own configuration.

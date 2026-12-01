@@ -25,7 +25,7 @@ from convy.dialog import (
     Turn,
     Verdict,
 )
-from convy.fakes import FakeAgent, FakeJudge, FakeModel
+from convy.fakes import FakeAgent, FakeJudge, FakeUser
 from convy.model import Models
 from convy.report import (
     CallPlace,
@@ -1556,7 +1556,7 @@ async def test_tool_call_measurement_preserves_agent_failure_semantics(tmp_path,
     scenario = Scenario("a", 2 if failure == "turn" else 1, "Say hi.", (Requirement("greets"),))
     judge = FakeJudge((Claim(True),))
     played = await scenario.outcome(
-        Broken(), Models(FakeModel("hi"), judge), 1, Places(1, Patience())
+        Broken(), Models(FakeUser("hi"), judge), 1, Places(1, Patience())
     )
     assert played.stop == "agent_failure"
     assert judge.calls == []

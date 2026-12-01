@@ -10,13 +10,13 @@ from convy.dialog import (
     Checked,
     Claim,
     Confidence,
-    Finished,
     NoConfidence,
     NoReason,
     Reason,
     SimulatedUser,
     Transcript,
     Turn,
+    UserFinished,
 )
 from convy.fakes import FakeJudge, FakeModel
 from convy.model import ModelFailure
@@ -78,17 +78,22 @@ def test_as_text_is_for_the_judge():
 
 
 async def test_simulated_user_sees_its_messages_as_its_own():
-    model = FakeModel("next")
-    assert await SimulatedUser(model, "Be brief.").next(TRANSCRIPT) == Message("next")
+    model = FakeModel("  next \n")
+    assert await SimulatedUser(model).next(TRANSCRIPT, "Be brief.") == Message("next")
     system, opening, own, agent = model.calls[0]
     assert "Be brief." in system["content"]
-    assert opening["role"] == "user"
+    assert opening == {
+        "role": "user",
+        "content": "(The assistant is waiting for your first message.)",
+    }
     assert own == {"role": "assistant", "content": "hi"}
     assert agent == {"role": "user", "content": "hello"}
 
 
 async def test_simulated_user_finishes_on_stop():
-    assert await SimulatedUser(FakeModel("Thanks! ###STOP###"), "").next(TRANSCRIPT) == Finished()
+    assert (
+        await SimulatedUser(FakeModel("Thanks! ###STOP###")).next(TRANSCRIPT, "") == UserFinished()
+    )
 
 
 @pytest.mark.parametrize(
@@ -108,7 +113,7 @@ async def test_judge_finds_its_decisions_in_the_answer(answer: str, claims: tupl
 
 async def test_simulated_user_with_an_empty_message_fails():
     with pytest.raises(ModelFailure, match="the simulated user gave an empty message"):
-        await SimulatedUser(FakeModel("  \n"), "").next(TRANSCRIPT)
+        await SimulatedUser(FakeModel("  \n")).next(TRANSCRIPT, "")
 
 
 async def test_judge_without_a_verdict_is_a_model_failure():
@@ -237,5 +242,5 @@ async def test_checked_gives_a_judge_only_what_was_said():
 
 async def test_simulated_user_never_sees_the_steps():
     model = FakeModel("next")
-    await SimulatedUser(model, "Be brief.").next(THOUGHT)
+    await SimulatedUser(model).next(THOUGHT, "Be brief.")
     assert [s for s in ("greet back", "crm", "customer 7", "vip") if s in str(model.calls)] == []

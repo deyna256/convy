@@ -15,14 +15,14 @@ from convy.busy import Busy, Places
 from convy.dialog import (
     Checked,
     Failed,
-    Finished,
     NoVerdict,
-    SimulatedUser,
     Transcript,
     Turn,
+    User,
+    UserFinished,
     Verdict,
 )
-from convy.model import Contained, ModelFailure, Models
+from convy.model import ModelFailure, Models
 
 type Stop = Literal["user_stop", "max_turns", "agent_failure", "agent_busy", "model_failure"]
 
@@ -101,14 +101,13 @@ class Scenario(Struct, frozen=True, forbid_unknown_fields=True):
 
     async def outcome(self, agent: Agent, models: Models, attempt: int, places: Places) -> Outcome:
         """Play the scenario once against the agent, whose `places` wait for its busy service."""
-        user = SimulatedUser(Contained(models.user), self.instructions)
         transcript = Transcript()
         stop: Stop = "max_turns"
         try:
             async with agent.conversation() as conversation:
                 for _ in range(self.max_turns):
-                    match await user.next(transcript):
-                        case Finished():
+                    match await self.next(models.user, transcript):
+                        case UserFinished():
                             stop = "user_stop"
                             break
                         case Message() as message:
@@ -131,6 +130,35 @@ class Scenario(Struct, frozen=True, forbid_unknown_fields=True):
         except ModelFailure as failure:
             return self.ended(attempt, transcript, NoVerdict(str(failure)), "model_failure")
         return self.ended(attempt, transcript, Verdict(decided), stop)
+
+    async def next(self, user: User, transcript: Transcript) -> Message | UserFinished:
+        """The next visible user result, checked where custom user code enters the dialogue."""
+        try:
+            result = await user.next(transcript.without_steps(), self.instructions)
+        except ModelFailure:
+            raise
+        except Exception as error:  # Busy gets here only after any patient adapter has finished
+            raise ModelFailure(f"{user.name}: {type(error).__name__}: {error}") from error
+        match result:
+            case UserFinished():
+                return result
+            case Message():
+                try:
+                    message = msgspec.json.decode(msgspec.json.encode(result), type=Message)
+                except (
+                    msgspec.ValidationError,
+                    msgspec.EncodeError,
+                    TypeError,
+                    UnicodeEncodeError,
+                ) as error:
+                    raise ModelFailure(f"{user.name}: the message is not valid: {error}") from None
+                if not message.text.strip():
+                    raise ModelFailure(f"{user.name}: the simulated user gave an empty message")
+                return message
+            case _:
+                raise ModelFailure(
+                    f"{user.name}: expected Message or UserFinished, got {type(result).__name__}"
+                )
 
     async def turn(self, conversation: Conversation, message: Message) -> Turn:
         """One try of a turn, timed alone, so that waiting for a busy service is not answering."""

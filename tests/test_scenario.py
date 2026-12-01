@@ -3,7 +3,7 @@ import re
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 import msgspec
@@ -11,12 +11,21 @@ import pytest
 from pydantic_settings import SettingsConfigDict
 
 from convy import Requirement
-from convy.agent import AgentFailure, Answer, Usage
+from convy.agent import AgentFailure, Answer, Message, Thought, Usage
 from convy.bench import RunJournal, RunSpec
 from convy.busy import Busy, Patience, Places
-from convy.dialog import ChatJudge, Claim, Failed, NoVerdict, Reason, Verdict
+from convy.dialog import (
+    ChatJudge,
+    Claim,
+    Failed,
+    NoVerdict,
+    Reason,
+    SimulatedUser,
+    UserFinished,
+    Verdict,
+)
 from convy.env import Env
-from convy.fakes import EchoConversation, FakeAgent, FakeJudge, FakeModel
+from convy.fakes import EchoConversation, FakeAgent, FakeJudge, FakeModel, FakeUser
 from convy.http import JsonEndpoint, Tls
 from convy.model import ModelFailure, Models, OpenAiModel
 from convy.report import Runs
@@ -35,7 +44,7 @@ def alone(patience: Patience = PATIENCE) -> Places:
 
 
 def models(*user: str | ModelFailure, judge: str | ModelFailure = PASS) -> Models:
-    return Models(user=FakeModel(*user), judge=ChatJudge(FakeModel(judge)))
+    return Models(user=FakeUser(*user), judge=ChatJudge(FakeModel(judge)))
 
 
 async def test_turns_run_out():
@@ -50,17 +59,108 @@ async def test_turns_run_out():
 
 
 async def test_the_user_finishes():
-    outcome = await SCENARIO.outcome(
-        FakeAgent("hello"), models("hi", "###STOP###"), attempt=1, places=alone()
-    )
+    used = Models(FakeUser("hi", UserFinished()), ChatJudge(FakeModel(PASS)))
+    outcome = await SCENARIO.outcome(FakeAgent("hello"), used, attempt=1, places=alone())
     assert outcome.stop == "user_stop"
     assert len(outcome.transcript.turns) == 1
+
+
+class Replay:
+    name = "replay-v1"
+
+    def __init__(self, *steps: str | Message):
+        self.steps = steps
+        self.calls = []
+
+    async def next(self, transcript, instructions):
+        self.calls.append((transcript, instructions))
+        turn = len(transcript.turns)
+        if turn == len(self.steps):
+            return UserFinished()
+        step = self.steps[turn]
+        return Message(step) if isinstance(step, str) else step
+
+
+async def test_a_custom_user_replays_a_dialogue():
+    user = Replay("first", Message("  second  "))
+    judge = FakeJudge((Claim(True),))
+    scenario = Scenario("replay", 4, "Follow the script", (Requirement("works"),))
+    outcome = await scenario.outcome(FakeAgent("hello"), Models(user, judge), 1, alone())
+    assert outcome.stop == "user_stop"
+    assert [t.message.text for t in outcome.transcript.turns] == ["first", "  second  "]
+    assert all(instructions == "Follow the script" for _, instructions in user.calls)
+
+
+class WrongUser:
+    name = "wrong"
+
+    def __init__(self, result: Any):
+        self.result = result
+
+    async def next(self, transcript, instructions):
+        return self.result
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        None,
+        "###STOP###",
+        Message(""),
+        Message("   "),
+        Message("\ud83d"),
+        Message(cast(Any, None)),
+        Message(cast(Any, 1)),
+    ],
+)
+async def test_a_wrong_custom_user_result_leaves_no_verdict(result: object):
+    judge = FakeJudge((Claim(True),))
+    outcome = await SCENARIO.outcome(
+        FakeAgent("hello"), Models(WrongUser(result), judge), 1, alone()
+    )
+    assert outcome.stop == "model_failure"
+    assert isinstance(outcome.verdict, NoVerdict)
+    assert judge.calls == []
+    msgspec.json.encode(outcome)
+
+
+class FailingUser:
+    name = "custom"
+
+    def __init__(self, error: Exception):
+        self.error = error
+
+    async def next(self, transcript, instructions):
+        raise self.error
+
+
+@pytest.mark.parametrize("error", [ModelFailure("down"), KeyError("bug"), Busy("429")])
+async def test_a_custom_user_failure_does_not_blame_the_agent(error: Exception):
+    judge = FakeJudge((Claim(True),))
+    outcome = await SCENARIO.outcome(
+        FakeAgent("hello"), Models(FailingUser(error), judge), 1, alone()
+    )
+    assert outcome.stop == "model_failure"
+    assert isinstance(outcome.verdict, NoVerdict)
+    assert judge.calls == []
+
+
+async def test_a_custom_user_never_sees_answer_steps():
+    user = FakeUser("next", UserFinished())
+    answer = Answer("hello", Usage(3, 4), steps=(Thought("hidden"),), steps_complete=True)
+    outcome = await SCENARIO.outcome(
+        FakeAgent(answer), Models(user, FakeJudge((Claim(True),))), 1, alone()
+    )
+    assert outcome.stop == "user_stop"
+    seen = user.calls[-1][0].turns[0]
+    assert seen.answer == Answer("hello", Usage(3, 4))
+    assert seen.seconds == outcome.transcript.turns[0].seconds
 
 
 @pytest.mark.parametrize("error", [AgentFailure("down"), KeyError("bug")])
 async def test_a_failed_turn_fails_the_attempt_without_the_judge(error: Exception):
     judge = FakeModel(PASS)
-    used = Models(user=FakeModel("hi"), judge=ChatJudge(judge))
+    used = Models(user=FakeUser("hi"), judge=ChatJudge(judge))
     outcome = await SCENARIO.outcome(FakeAgent("hello", error), used, attempt=1, places=alone())
     assert outcome.stop == "agent_failure"
     assert isinstance(outcome.verdict, Failed)
@@ -148,7 +248,7 @@ async def test_waiting_for_a_busy_agent_is_not_answer_time():
 
 async def test_an_agent_whose_service_stays_busy_is_not_judged():
     judge = FakeModel(PASS)
-    used = Models(user=FakeModel("hi"), judge=ChatJudge(judge))
+    used = Models(user=FakeUser("hi"), judge=ChatJudge(judge))
     patience = Patience(seconds=0.05, first=0.01, longest=0.01)
     outcome = await SCENARIO.outcome(FakeAgent(Busy("503")), used, 1, alone(patience))
     assert outcome.stop == "agent_busy"
@@ -198,8 +298,8 @@ class Buggy:
 @pytest.mark.parametrize(
     "used",
     [
-        Models(user=Buggy(), judge=ChatJudge(FakeModel(PASS))),
-        Models(user=FakeModel("hi", "###STOP###"), judge=ChatJudge(Buggy())),
+        Models(user=SimulatedUser(Buggy()), judge=ChatJudge(FakeModel(PASS))),
+        Models(user=FakeUser("hi", UserFinished()), judge=ChatJudge(Buggy())),
     ],
 )
 async def test_a_bug_in_a_model_is_a_model_failure(used: Models):
@@ -221,7 +321,7 @@ async def test_a_judge_reply_that_cannot_be_encoded_leaves_no_verdict(tmp_path):
     content = json.dumps({"choices": [{"message": {"content": verdict}}]}).encode()
     service = httpx2.MockTransport(lambda request: httpx2.Response(200, content=content))
     judge = OpenAiModel(JsonEndpoint("https://llm.test", transport=service), "gpt")
-    used = Models(user=FakeModel("hi", "###STOP###"), judge=ChatJudge(judge))
+    used = Models(user=FakeUser("hi", UserFinished()), judge=ChatJudge(judge))
     outcome = await SCENARIO.outcome(FakeAgent("hello"), used, attempt=1, places=alone())
     assert outcome.stop == "model_failure"
     started = datetime(2026, 10, 6, tzinfo=UTC)
@@ -245,7 +345,10 @@ async def test_a_judge_reply_that_cannot_be_encoded_leaves_no_verdict(tmp_path):
 
 async def test_a_judge_with_a_broken_tls_leaves_no_verdict():
     endpoint = JsonEndpoint("https://llm.test/chat/completions", tls=Tls(ca="/missing.pem"))
-    used = Models(user=FakeModel("hi", "###STOP###"), judge=ChatJudge(OpenAiModel(endpoint, "gpt")))
+    used = Models(
+        user=FakeUser("hi", UserFinished()),
+        judge=ChatJudge(OpenAiModel(endpoint, "gpt")),
+    )
     outcome = await SCENARIO.outcome(FakeAgent("hello"), used, attempt=1, places=alone())
     assert outcome.stop == "model_failure"
     assert isinstance(outcome.verdict, NoVerdict)
@@ -419,7 +522,7 @@ def test_scoring_defaults_to_all_claims_and_accepts_missing_confidence():
 async def test_the_judge_sees_only_requirement_texts_in_order():
     judge = FakeJudge((Claim(True), Claim(False)))
     scenario = Scenario("s", 1, "Ask.", (Requirement("one", True), Requirement("two")))
-    result = await scenario.outcome(FakeAgent("hello"), Models(FakeModel("hi"), judge), 1, alone())
+    result = await scenario.outcome(FakeAgent("hello"), Models(FakeUser("hi"), judge), 1, alone())
     assert judge.calls == [(result.transcript, ("one", "two"))]
 
 

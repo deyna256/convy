@@ -27,7 +27,7 @@ and the `convy.fakes` module. See [Run from Python](docs/python.md) for a workin
 | `project.py`, `env.py` | Load project files and settings, identify the agent build, and write reports and exports. |
 | `template/` | Files copied by `convy init`. |
 | `agent.py`, `http.py` | Define conversations, answers, token counts and calls. Connect JSON APIs and apply time limits. |
-| `model.py`, `dialog.py` | Run the simulated user and judge, record the dialogue and validate judge decisions. |
+| `model.py`, `dialog.py` | Run the simulated user and judge, record the dialogue and validate their results. |
 | `scenario.py` | Load YAML scenarios, play one attempt and score its claims. |
 | `bench.py`, `busy.py` | Schedule attempts, limit and retry requests, and record the run. |
 | `report.py`, `pages/` | Read journals, calculate metrics, build HTML pages and check for regressions. |
@@ -45,8 +45,8 @@ convy follows Yegor Bugayenko's *Elegant Objects* with the Python conventions be
    Constructors store arguments. Use `__post_init__` to reject values a record cannot represent.
    The check also runs when msgspec decodes a record. Put I/O and checks that depend on the
    environment, such as opening a certificate file, in the method that needs them.
-3. **Add a protocol when at least two implementations need it.** The five protocols are
-   `Agent`, `Conversation`, `Model`, `Journal` and `Judge`.
+3. **Add a protocol when at least two implementations need it.** The six protocols are
+   `Agent`, `Conversation`, `Model`, `User`, `Journal` and `Judge`.
 4. **Add behaviour by wrapping an object.** For example, `TimeLimited(agent, 600)` puts a time
    limit on opening, answering and closing. It implements the same interface as the wrapped agent.
    Avoid behaviour switches and implementation inheritance. Exception classes inherit from
@@ -112,12 +112,12 @@ process exits. If a running attempt is interrupted, the journal keeps completed 
 |---|---|
 | The agent failed to open, answer or close | Record a failed attempt. It counts against the pass rate. |
 | The agent's service stayed busy | Record `NoVerdict` with stop reason `agent_busy`. Exclude the attempt from the pass rate. |
-| The simulated user's model failed or the judge failed to return valid decisions | Record `NoVerdict` with stop reason `model_failure`. Exclude the attempt from the pass rate. |
+| The simulated user failed or the judge failed to return valid decisions | Record `NoVerdict` with stop reason `model_failure`. Exclude the attempt from the pass rate. |
 | The CLI could not load the project or resume the requested run | Report the error and exit with code 2. |
 
-Catch exceptions at the boundary that knows whose code failed. `Scenario` handles agent errors,
-`Contained` handles exceptions from the simulated user's model, and `Checked` handles errors from
-the judge. The CLI handles errors while loading project code.
+Catch exceptions at the boundary that knows whose code failed. `Scenario` handles agent errors and
+validates user results, and `Checked` handles errors from the judge. The CLI handles errors while
+loading project code.
 
 ## Project code and secrets
 
@@ -125,7 +125,7 @@ A regular CLI run loads `models.py` once per agent. The smoke check uses built-i
 Project modules run in the convy process and can import other files in their project.
 
 Use `SecretStr` for API keys. Report settings errors by field and message, and omit URL query
-strings from diagnostics. Save model names in the journal. Treat agent replies as untrusted
+strings from diagnostics. Save user and judge names in the journal. Treat agent replies as untrusted
 text when rendering HTML. [Security policy](SECURITY.md)
 
 Adding a runtime dependency requires an [architecture decision](docs/decisions/0004-dependencies.md).
