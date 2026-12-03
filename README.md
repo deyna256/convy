@@ -5,10 +5,10 @@
   <img alt="convy" src="https://raw.githubusercontent.com/deyna256/convy/main/docs/assets/mark-light.svg" height="72">
 </picture>
 
-<h3>Did the new build make your agent worse?</h3>
+<h3>Catch agent regressions. Test on your terms.</h3>
 
-<p>A simulated user talks to your agent through its API.<br>
-A judge checks the dialogue against the claims in your scenario.</p>
+<p>You choose how users talk to your agent and how success is checked.<br>
+convy runs the conversations, records every attempt and helps you compare builds.</p>
 
 [![PyPI](https://img.shields.io/pypi/v/convy)](https://pypi.org/project/convy/)
 [![Python](https://img.shields.io/pypi/pyversions/convy)](https://pypi.org/project/convy/)
@@ -21,11 +21,17 @@ A judge checks the dialogue against the claims in your scenario.</p>
 
 </div>
 
-## What convy records
+## Your agent. Your tests.
 
-A scenario gives the simulated user a task and lists the claims a judge should check.
-Run each scenario several times. convy saves every attempt's dialogue, judge decisions, answer
-times, reported tokens and tool calls for your own analysis.
+Drive conversations with a model, a script or recorded user messages. Check claims with a model,
+code or your own service. Connect your agent through its existing API or your own client.
+
+Start with the built-ins or bring your own
+[agent](https://github.com/deyna256/convy/blob/main/docs/agents.md),
+[user](https://github.com/deyna256/convy/blob/main/docs/users.md) and
+[judge](https://github.com/deyna256/convy/blob/main/docs/judge.md).
+convy handles repeated runs and saves the dialogue, judge decisions, answer times, tokens and
+reported steps. Read the results in Python or export tables to build the report your team needs.
 
 ## Quick start
 
