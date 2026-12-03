@@ -9,8 +9,6 @@ from convy.dialog import (
     ChatJudge,
     Checked,
     Claim,
-    Confidence,
-    NoConfidence,
     NoReason,
     Reason,
     SimulatedUser,
@@ -40,15 +38,9 @@ LOOKED_UP = Answer(
 THOUGHT = Transcript((Turn(Message("hi"), LOOKED_UP, 1.0),))
 
 
-@pytest.mark.parametrize("value", [-0.1, 1.5, float("nan")])
-def test_confidence_is_from_0_to_1(value: float):
-    with pytest.raises(ValueError, match="confidence must be from 0 to 1"):
-        Confidence(value)
-
-
-def test_a_claim_without_confidence_reads_as_no_confidence():
+def test_a_claim_without_reason_reads_as_no_reason():
     written = b'{"pass": true}'
-    assert msgspec.json.decode(written, type=Claim) == Claim(True, NoReason(), NoConfidence())
+    assert msgspec.json.decode(written, type=Claim) == Claim(True, NoReason())
 
 
 @pytest.mark.parametrize("text", ["", "  "])
@@ -57,13 +49,13 @@ def test_a_reason_needs_text(text: str):
         Reason(text)
 
 
-def test_a_claim_keeps_its_confidence_through_the_run_folder():
-    claim = Claim(False, Reason("no"), Confidence(0.93))
+def test_a_claim_keeps_its_reason_through_the_run_folder():
+    claim = Claim(False, Reason("no"))
     assert msgspec.json.decode(msgspec.json.encode(claim), type=Claim) == claim
 
 
-async def test_checked_passes_confidence_through():
-    decided = (Claim(True, Reason("ok"), Confidence(0.5)),)
+async def test_checked_preserves_decisions_and_reasons():
+    decided = (Claim(True, Reason("ok")),)
     assert await Checked(FakeJudge(decided)).decide(TRANSCRIPT, ("greets",)) == decided
 
 
@@ -182,37 +174,13 @@ class Answers:
         ),
         (
             ({"pass": True, "confidence": {"type": "confidence", "value": 1.5}},),
-            "answers: the decisions are not claims: confidence must be from 0 to 1",
+            "answers: the decisions are not claims: Object contains unknown field `confidence`",
         ),
     ],
 )
 async def test_checked_turns_a_wrong_judge_into_a_model_failure(answer: object, error: str):
     with pytest.raises(ModelFailure, match=error):
         await Checked(Answers(answer)).decide(TRANSCRIPT, ("greets",))
-
-
-def sure(passed: bool, value: float | None = None) -> Claim:
-    return Claim(passed, confidence=NoConfidence() if value is None else Confidence(value))
-
-
-@pytest.mark.parametrize(
-    ("claim", "held"),
-    [
-        (sure(True, 0.9), True),
-        (sure(True, 0.8), True),
-        (sure(True, 0.79), False),
-        (sure(False, 0.9), False),
-        (sure(False, 0.5), False),
-        (sure(True), True),
-        (sure(False), False),
-    ],
-)
-def test_a_claim_holds_only_with_a_positive_decision_and_enough_confidence(claim, held):
-    assert claim.holds(0.8) is held
-
-
-def test_trust_zero_accepts_even_zero_confidence():
-    assert sure(True, 0).holds(0)
 
 
 @pytest.mark.parametrize(

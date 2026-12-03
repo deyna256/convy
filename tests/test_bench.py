@@ -298,7 +298,7 @@ def test_a_new_run_gets_its_folder_and_never_overwrites_one(tmp_path):
     journal.create()
     assert journal.folder() == tmp_path / "bot" / "2026-10-06T14-05-00_a3f9"
     file = msgspec.json.decode((journal.folder() / "run.json").read_bytes(), type=RunFile)
-    assert file == RunFile(9, SPEC, Running())
+    assert file == RunFile(10, SPEC, Running())
     assert not (journal.folder() / "run.json.tmp").exists()
     with pytest.raises(FileExistsError):
         journal.create()
@@ -468,12 +468,6 @@ def test_a_changed_label_is_a_reason_not_to_resume(now: tuple[str, str, str], re
     assert SPEC.label_changes(*now) == (reason,)
 
 
-@pytest.mark.parametrize("trust", [-0.5, 1.5])
-def test_a_run_spec_rejects_a_trust_outside_0_to_1(trust: float):
-    with pytest.raises(ValueError, match="trust must be from 0 to 1"):
-        msgspec.structs.replace(SPEC, trust=trust)
-
-
 @pytest.mark.parametrize("threshold", [-0.01, 1.01, float("nan"), float("inf"), -float("inf")])
 def test_a_run_rejects_a_nonfinite_or_out_of_range_claim_threshold(threshold):
     with pytest.raises(ValueError, match="claim_threshold must be from 0 to 1"):
@@ -488,5 +482,5 @@ def test_a_run_preserves_its_claim_threshold_and_requirements_in_its_snapshot(tm
     run.create()
     stored = msgspec.json.decode((run.folder() / "run.json").read_bytes(), type=RunFile)
     assert stored.spec == spec
-    assert stored.format == 9
+    assert stored.format == 10
     assert SPEC.claim_threshold == 1

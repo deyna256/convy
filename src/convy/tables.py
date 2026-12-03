@@ -16,9 +16,7 @@ from convy.agent import Call, NotReported, NoUsage, Reported, Thought, Usage
 from convy.bench import Finished, Interrupted, Running
 from convy.dialog import (
     Claim,
-    Confidence,
     Failed,
-    NoConfidence,
     NoReason,
     NoVerdict,
     Reason,
@@ -39,7 +37,6 @@ class RunRow(Struct, frozen=True, kw_only=True):
     judge_model: str
     k: int
     turn_timeout: float
-    trust: float
     claim_threshold: float
     convy: str
     started: datetime
@@ -89,7 +86,6 @@ class DecisionRow(Struct, frozen=True, kw_only=True):
     claim: int
     passed: bool
     reason: str | None
-    confidence: float | None
 
 
 class AnswerRow(Struct, frozen=True, kw_only=True):
@@ -289,7 +285,6 @@ class Tables(Struct, frozen=True):
             judge_model=spec.judge,
             k=spec.k,
             turn_timeout=spec.turn_timeout,
-            trust=spec.trust,
             claim_threshold=spec.claim_threshold,
             convy=spec.convy,
             started=spec.started,
@@ -347,11 +342,6 @@ class Tables(Struct, frozen=True):
                 reason = text
             case NoReason():
                 reason = None
-        match claim.confidence:
-            case Confidence(value=value):
-                confidence = value
-            case NoConfidence():
-                confidence = None
         return DecisionRow(
             run=run.spec.id,
             scenario=outcome.scenario,
@@ -359,7 +349,6 @@ class Tables(Struct, frozen=True):
             claim=number,
             passed=claim.passed,
             reason=reason,
-            confidence=confidence,
         )
 
     def answer(self, run: Run, outcome: Outcome, number: int, turn: Turn) -> AnswerRow:

@@ -19,10 +19,12 @@ agent and convy versions, limits, scoring settings, and hashes of `agents/<agent
 
 ## Run format compatibility
 
-The current run format is 9. Older standalone HTML reports still open. To resume or
+The current run format is 10. Older standalone HTML reports still open. To resume or
 export an older run, use a convy version that supports its format. To start fresh with this
-version, give each Python `Call` a [kind](agents.md#steps) and replace graded scenarios with
-[yes/no claims](scenarios.md).
+version, remove `trust` from run settings and return judge decisions as `Claim(passed, reason)`.
+`Confidence`, `NoConfidence` and `Claim.confidence` are no longer supported.
+Format 9 runs retain their original confidence-based scores in their saved HTML reports;
+this version does not reinterpret or resume them.
 
 ## Stop and resume
 
@@ -144,7 +146,7 @@ runs.
 The check uses unchanged scenarios with counted attempts in both runs. Agent failures count as
 failed attempts; attempts without a verdict are excluded. A regression requires a lower overall
 pass rate and evidence of a decline in an exact two-sided test at the 5% level. Small samples
-often give an inconclusive result. The command requires finished runs with matching trust and claim thresholds.
+often give an inconclusive result. The command requires finished runs with matching claim thresholds.
 Use enough attempts and the same models and settings for a meaningful baseline.
 
 ## Build your own report

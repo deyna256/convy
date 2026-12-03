@@ -80,13 +80,11 @@ class Scenario(Struct, frozen=True, forbid_unknown_fields=True):
         if not self.claims:
             raise ValueError("judge must list at least one claim")
 
-    def score(self, verdict: Verdict, trust: float = 0, threshold: float = 1) -> Score:
+    def score(self, verdict: Verdict, *, threshold: float = 1) -> Score:
         """All claims have equal weight; required claims must also hold individually."""
-        if not 0 <= trust <= 1:
-            raise ValueError(f"trust must be from 0 to 1, got {trust}")
         if not 0 <= threshold <= 1:
             raise ValueError(f"threshold must be from 0 to 1, got {threshold}")
-        held = tuple(claim.holds(trust) for claim in verdict.claims)
+        held = tuple(claim.passed for claim in verdict.claims)
         required_failed = tuple(
             number
             for number, (requirement, holds) in enumerate(zip(self.claims, held, strict=True), 1)

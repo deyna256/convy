@@ -59,7 +59,7 @@ class Printed(Struct, frozen=True):
         match outcome.verdict:
             case Verdict() as verdict:
                 scenario = next(s for s in self.spec.scenarios if s.id == outcome.scenario)
-                score = scenario.score(verdict, self.spec.trust, self.spec.claim_threshold)
+                score = scenario.score(verdict, threshold=self.spec.claim_threshold)
                 mark = "✓" if score.passed else "✗"
                 note = f"  {score.held}/{score.total} claims ({score.fraction:.1%})"
                 if score.required_failed:
@@ -68,8 +68,6 @@ class Printed(Struct, frozen=True):
                     )
                 if score.fraction < score.threshold:
                     note += f"; below {score.threshold:.10g} claim threshold"
-                if any(not claim.trusted(self.spec.trust) for claim in verdict.claims):
-                    note += "; confidence below trust counts as failed"
             case Failed():
                 mark = "✗"
             case NoVerdict():
@@ -140,12 +138,6 @@ class RunCommand(BaseModel):
         description=(
             "seconds the agent has to open a conversation, to answer each turn, and to close it"
         ),
-    )
-    trust: float = Field(
-        0.0,
-        ge=0,
-        le=1,
-        description="claims with confidence below this fail, from 0 to 1",
     )
     claim_threshold: float = Field(
         1.0,
@@ -231,7 +223,6 @@ class RunCommand(BaseModel):
             judge=bench.models.judge.name,
             k=bench.attempts,
             turn_timeout=self.turn_timeout,
-            trust=self.trust,
             claim_threshold=self.claim_threshold,
             scenarios=bench.scenarios,
             started=started,

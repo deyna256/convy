@@ -80,7 +80,7 @@ def journal(
     return written
 
 
-@pytest.mark.parametrize("format", [1, 2, 3, 4, 5, 6, 7, 8, 10, 11])
+@pytest.mark.parametrize("format", [1, 2, 3, 4, 5, 6, 7, 8, 9, 11])
 def test_unsupported_runs_are_rejected_without_changing_their_files(tmp_path, format):
     written = journal(tmp_path, "bot", "1", 1, outcome("a", PASSED))
     folder = written.folder()
@@ -290,6 +290,6 @@ def test_threshold_changes_preserve_precision_that_can_change_acceptance(tmp_pat
         )
     assert [run.spec.claim_threshold for run in both(tmp_path)] == [0.6666666, 0.6666667]
     assert Comparison(*both(tmp_path)).check() == (
-        "Quality not compared: different trust or claim threshold.",
+        "Quality not compared: different claim threshold.",
         True,
     )

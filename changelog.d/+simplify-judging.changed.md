@@ -1,0 +1,1 @@
+Remove `--trust`, `RunSpec.trust`, `Confidence`, `NoConfidence`, `Claim.confidence` and the corresponding export columns. Read `Claim.passed` directly instead of `holds` or `trusted`. `Scenario.score` now takes a keyword-only `threshold`. New runs use format 10; use the convy version that wrote an older run to resume or export it, or open its saved HTML report.

@@ -14,25 +14,9 @@ models = Models(
 ```
 
 `ChatJudge` sends the dialogue text and claims to a chat model. It asks for a yes/no decision
-and a reason for each claim. It does not report confidence. A custom Python judge receives a
+and a reason for each claim. A custom Python judge receives a
 `Transcript` with the answer steps removed. It can still read turn durations and reported usage.
 See [Answer steps](decisions/0010-answer-steps.md).
-
-## How sure the judge is
-
-A custom judge can report confidence from 0 to 1 for each decision. Set the minimum with
-`--trust` (default 0).
-
-```sh
-uv run convy run support_bot --trust 0.8
-```
-
-At this setting, a positive decision with confidence 0.79 fails the claim. A positive decision
-at 0.8 passes, as does one with no confidence score. convy saves the original decisions and
-the cutoff with the run. See [Passing an attempt](scenarios.md#passing-an-attempt).
-
-Before relying on a cutoff, compare a sample of the judge's decisions with your own.
-A value in the allowed range can still be overconfident.
 
 ## Your own judge
 
@@ -42,7 +26,7 @@ in the same order. This example uses a service that estimates how likely a state
 ```python
 import httpx2
 
-from convy import Claim, Confidence, ModelFailure, Reason, Transcript
+from convy import Claim, ModelFailure, Reason, Transcript
 
 
 class Classifier:
@@ -58,14 +42,14 @@ class Classifier:
                 if response.is_error:
                     raise ModelFailure(f"the classifier answered {response.status_code}")
                 p = response.json()["probability"]  # how likely the claim holds
-                decided.append(Claim(p >= 0.5, Reason(f"p = {p:.2f}"), Confidence(max(p, 1 - p))))
+                decided.append(Claim(p >= 0.5, Reason(f"p = {p:.2f}")))
             return tuple(decided)
 ```
 
 Put it in `models.py`, or in a module `models.py` imports, and set `judge=Classifier()`.
 
 - `decide` receives the claim texts. convy applies the required flags and threshold after judging.
-- Return `Claim(True)` or `Claim(False)`. A reason and a confidence score are optional.
+- Return `Claim(True)` or `Claim(False)`. A reason is optional.
   Use `Reason(text)` for a nonempty explanation, or omit the reason.
 - Raise `ModelFailure` if the judge cannot decide. An exception or invalid result (for example,
   a missing decision) leaves the attempt without a verdict. The error text appears in the run's
@@ -74,3 +58,8 @@ Put it in `models.py`, or in a module `models.py` imports, and set `judge=Classi
   and checks it on resume.
 - Test HTTP calls with `httpx2.MockTransport`. For a model-based judge, use
   `ChatJudge(FakeModel(...))` from `convy` and `convy.fakes`, respectively.
+
+Scoring uses the judge's yes/no decisions directly. The `--trust` option, `Confidence` and
+`NoConfidence` types, and `Claim.confidence` have been removed. Custom judges should apply any
+service-specific acceptance rule before returning `Claim(passed, reason)`.
+Read `claim.passed` directly instead of calling the removed `holds` or `trusted` methods.

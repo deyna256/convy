@@ -88,6 +88,12 @@ def test_init_creates_the_template_and_keeps_existing_files(tmp_path: Path, caps
     assert "nothing to create" in capsys.readouterr().out
 
 
+def test_the_removed_report_command_is_rejected(project: Path, capsys):
+    assert convy("report") == 2
+    assert "invalid choice" in capsys.readouterr().err
+    assert not (project / "results").exists()
+
+
 def test_smoke_on_echo_works(project: Path, capsys):
     (project / "models.py").unlink()
     assert convy("run", "echo", "--smoke") == 0
@@ -364,7 +370,7 @@ def test_a_run_of_an_older_format_is_not_resumed(
     assert convy("resume", folder.name) == 2
     assert capsys.readouterr().err == (
         f"error: {folder.relative_to(project)}: unsupported run format 8; "
-        "expected 9; start a new run\n"
+        "expected 10; start a new run\n"
     )
     assert recorded(folder) == before
     assert json.loads((folder / "run.json").read_text())["format"] == 8
@@ -429,27 +435,16 @@ def test_compare_names_a_run_it_cannot_find(project: Path, capsys):
     assert capsys.readouterr().err.startswith("error: no run 'nope' in ")
 
 
-UNSURE_MODELS = """
-from convy import Claim, Confidence, Models, Reason, UserFinished
+PARTIAL_MODELS = """
+from convy import Claim, Models, Reason, UserFinished
 from convy.fakes import FakeJudge, FakeUser
 
-unsure = Claim(True, Reason("ok"), Confidence(0.5))
-models = Models(user=FakeUser("Hello!", UserFinished()), judge=FakeJudge((unsure, unsure)))
+passed = Claim(True, Reason("ok"))
+models = Models(user=FakeUser("Hello!", UserFinished()), judge=FakeJudge((passed, Claim(False))))
 """
 
 
-def test_trust_goes_into_the_run_and_fails_unsure_decisions(project: Path, capsys):
-    (project / "models.py").write_text(UNSURE_MODELS)
-    assert convy("run", "echo", "--scenarios", "clarify-*", "--trust", "0.8") == 0
-    (folder,) = runs(project, "echo")
-    file = msgspec.json.decode((folder / "run.json").read_bytes(), type=RunFile)
-    assert file.spec.trust == 0.8
-    out = capsys.readouterr().out
-    assert "✗ clarify-backup #1" in out
-    assert out.count("confidence below trust counts as failed") == 1
-
-
-def test_a_trust_outside_0_to_1_exits_with_2(project: Path, capsys):
+def test_the_removed_trust_option_is_rejected(project: Path, capsys):
     assert convy("run", "echo", "--trust", "1.5") == 2
     assert "trust" in capsys.readouterr().err
 
@@ -457,16 +452,15 @@ def test_a_trust_outside_0_to_1_exits_with_2(project: Path, capsys):
 def test_resume_keeps_the_scoring_settings_of_the_run(
     project: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ):
-    talkative = UNSURE_MODELS.replace('FakeUser("Hello!", UserFinished())', 'FakeUser("Hello!")')
-    folder = started_run(
-        project, monkeypatch, talkative, ("--trust", "0.8", "--claim-threshold", "0.5")
-    )
+    talkative = PARTIAL_MODELS.replace('FakeUser("Hello!", UserFinished())', 'FakeUser("Hello!")')
+    folder = started_run(project, monkeypatch, talkative, ("--claim-threshold", "0.5"))
     before = recorded(folder)
     capsys.readouterr()
     assert convy("resume", folder.name) == 0
-    assert capsys.readouterr().out.count("confidence below trust counts as failed") == 3 - before
+    output = capsys.readouterr().out
+    assert output.count("1/2 claims (50.0%)") == 3 - before
+    assert "below 0.5 claim threshold" not in output
     file = msgspec.json.decode((folder / "run.json").read_bytes(), type=RunFile)
-    assert file.spec.trust == 0.8
     assert file.spec.claim_threshold == 0.5
 
 
@@ -599,11 +593,26 @@ def test_a_run_exits_by_its_pass_rate_bar(
     assert line in capsys.readouterr().out
 
 
-def test_low_confidence_attempts_are_failures_below_the_bar(project: Path, capsys):
-    (project / "models.py").write_text(UNSURE_MODELS)  # every decision fails at --trust 0.8
-    argv = ("run", "echo", "--scenarios", "clarify-*", "--trust", "0.8", "--fail-under", "0.5")
-    assert convy(*argv) == 3
-    assert "echo: pass rate 0 of 1 (0.0%), below 50%\n" in capsys.readouterr().out
+@pytest.mark.parametrize(
+    ("decisions", "summary"),
+    [
+        (
+            '(Claim(True), Claim(True)), ModelFailure("judge down")',
+            "pass rate 1 of 1 (100.0%), at least 100%",
+        ),
+        ('ModelFailure("judge down")', "no attempt judged, below 100%"),
+    ],
+)
+def test_the_pass_rate_bar_excludes_attempts_without_a_verdict(
+    project: Path, capsys, decisions, summary
+):
+    (project / "models.py").write_text(
+        "from convy import Claim, ModelFailure, Models\n"
+        "from convy.fakes import FakeJudge, FakeUser\n"
+        f'models = Models(FakeUser("Hello!"), FakeJudge({decisions}))\n'
+    )
+    assert convy("run", "echo", "--scenarios", "clarify-*", "-k", "2", "--fail-under", "1") == 1
+    assert f"echo: {summary}\n" in capsys.readouterr().out
 
 
 def test_an_agent_error_wins_over_the_bar(project: Path):
@@ -694,7 +703,6 @@ def test_compare_lists_a_noisy_drop_without_failing_ci(project: Path, capsys):
     ("new_models", "scenario_id", "options"),
     [
         (FAILING_MODELS, "changed-backup", ()),
-        (UNSURE_MODELS, "clarify-backup", ("--trust", "0.8")),
         (FAKE_MODELS, "clarify-backup", ("--claim-threshold", "0.5")),
     ],
 )
@@ -707,7 +715,7 @@ def test_compare_refuses_a_ci_verdict_when_nothing_can_be_compared(
     capsys.readouterr()
     assert convy("compare", before, after, "--fail-on-regression") == 3
     captured = capsys.readouterr()
-    reason = "different trust or claim threshold" if options else "no scenario can be compared"
+    reason = "different claim threshold" if options else "no scenario can be compared"
     assert reason in captured.out
     assert captured.err == ""
 
@@ -887,31 +895,3 @@ def test_claim_threshold_and_required_flags_agree_in_progress_and_ci(
     file = msgspec.json.decode((folder / "run.json").read_bytes(), type=RunFile)
     assert file.spec.claim_threshold == float(threshold)
     assert file.spec.scenarios[0].claims[1].required is required
-
-
-def test_the_removed_report_command_is_rejected(project: Path, capsys):
-    assert convy("report") == 2
-    assert "invalid choice" in capsys.readouterr().err
-    assert not (project / "results").exists()
-
-
-@pytest.mark.parametrize(
-    ("decisions", "summary"),
-    [
-        (
-            '(Claim(True), Claim(True)), ModelFailure("judge down")',
-            "pass rate 1 of 1 (100.0%), at least 100%",
-        ),
-        ('ModelFailure("judge down")', "no attempt judged, below 100%"),
-    ],
-)
-def test_the_pass_rate_bar_excludes_attempts_without_a_verdict(
-    project: Path, capsys, decisions, summary
-):
-    (project / "models.py").write_text(
-        "from convy import Claim, ModelFailure, Models\n"
-        "from convy.fakes import FakeJudge, FakeUser\n"
-        f'models = Models(FakeUser("Hello!"), FakeJudge({decisions}))\n'
-    )
-    assert convy("run", "echo", "--scenarios", "clarify-*", "-k", "2", "--fail-under", "1") == 1
-    assert f"echo: {summary}\n" in capsys.readouterr().out

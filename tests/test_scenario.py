@@ -513,10 +513,15 @@ def test_scoring_requires_mandatory_claims_and_the_unrounded_share_of_all_claims
     assert score.passed is accepted
 
 
-def test_scoring_defaults_to_all_claims_and_accepts_missing_confidence():
-    assert SCENARIO.score(Verdict((Claim(True),)), trust=1).passed
+def test_scoring_defaults_to_all_claims():
+    assert SCENARIO.score(Verdict((Claim(True),))).passed
     assert not SCENARIO.score(Verdict((Claim(False),))).passed
     assert SCENARIO.score(Verdict((Claim(True),))).threshold == 1
+
+
+def test_old_positional_trust_cannot_silently_become_a_claim_threshold():
+    with pytest.raises(TypeError):
+        SCENARIO.score(Verdict((Claim(False),)), 0)  # ty: ignore[too-many-positional-arguments]
 
 
 async def test_the_judge_sees_only_requirement_texts_in_order():
@@ -526,11 +531,10 @@ async def test_the_judge_sees_only_requirement_texts_in_order():
     assert judge.calls == [(result.transcript, ("one", "two"))]
 
 
-@pytest.mark.parametrize("setting", ["trust", "threshold"])
 @pytest.mark.parametrize("value", [-0.1, 1.1, float("nan"), float("inf"), -float("inf")])
-def test_direct_scoring_rejects_invalid_acceptance_settings(setting, value):
+def test_direct_scoring_rejects_invalid_acceptance_settings(value):
     with pytest.raises(ValueError, match="must be from 0 to 1"):
-        SCENARIO.score(Verdict((Claim(True),)), **{setting: value})
+        SCENARIO.score(Verdict((Claim(True),)), threshold=value)
 
 
 @pytest.mark.parametrize(

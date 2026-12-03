@@ -33,7 +33,7 @@ class Tallies(Struct, frozen=True):
             match outcome.verdict:
                 case Verdict() as verdict:
                     judged[scenario].append(
-                        scenario.score(verdict, spec.trust, spec.claim_threshold).passed
+                        scenario.score(verdict, threshold=spec.claim_threshold).passed
                     )
                 case Failed():
                     judged[scenario].append(False)
@@ -104,8 +104,8 @@ class Comparison(Struct, frozen=True):
     def check(self) -> tuple[str, bool]:
         """The terminal summary and whether the CI check fails."""
         was, now = self.before.spec, self.after.spec
-        if was.trust != now.trust or was.claim_threshold != now.claim_threshold:
-            return "Quality not compared: different trust or claim threshold.", True
+        if was.claim_threshold != now.claim_threshold:
+            return "Quality not compared: different claim threshold.", True
         if not isinstance(self.before.status, Finished) or not isinstance(
             self.after.status, Finished
         ):

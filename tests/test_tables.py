@@ -23,7 +23,6 @@ from convy.agent import Answer, Call, Message, NoUsage, Reported, Thought, Usage
 from convy.bench import Files, Finished, Interrupted, Limits, Running, RunSpec
 from convy.dialog import (
     Claim,
-    Confidence,
     Failed,
     NoVerdict,
     Reason,
@@ -54,7 +53,6 @@ SPEC = RunSpec(
     started=DAY,
     convy="0.6.0",
     files=Files(agent="aa", models="bb"),
-    trust=0.5,
     claim_threshold=0.5,
     limits=Limits(agent=2, user=3, judge=1, agent_per_minute=60, judge_per_minute=30),
 )
@@ -78,7 +76,7 @@ FULL = Answer(
 )
 VERDICT = Verdict(
     (
-        Claim(True, Reason("asked"), Confidence(0.9)),
+        Claim(True, Reason("asked")),
         Claim(False),
     )
 )
@@ -112,7 +110,6 @@ def test_a_run_row_holds_every_value_of_its_spec_and_status():
         judge_model="judge-model",
         k=2,
         turn_timeout=600,
-        trust=0.5,
         claim_threshold=0.5,
         convy="0.6.0",
         started=DAY,
@@ -126,7 +123,7 @@ def test_a_run_row_holds_every_value_of_its_spec_and_status():
         judge_per_minute=30,
         agent_file="aa",
         models_file="bb",
-        format=9,
+        format=10,
         path="bot/2026-10-06T00-00-00_ab12",
         unreadable=0,
     )
@@ -231,7 +228,6 @@ def test_decisions_hold_what_the_judge_said_and_none_for_what_it_did_not():
             claim=1,
             passed=True,
             reason="asked",
-            confidence=0.9,
         ),
         DecisionRow(
             run=RUN_ID,
@@ -240,7 +236,6 @@ def test_decisions_hold_what_the_judge_said_and_none_for_what_it_did_not():
             claim=2,
             passed=False,
             reason=None,
-            confidence=None,
         ),
     )
 
@@ -382,7 +377,6 @@ def test_tables_come_in_order_with_their_rows_and_columns():
                 "judge_model",
                 "k",
                 "turn_timeout",
-                "trust",
                 "claim_threshold",
                 "convy",
                 "started",
@@ -404,7 +398,7 @@ def test_tables_come_in_order_with_their_rows_and_columns():
         ("scenarios", ScenarioRow, ["run", "scenario", "instructions", "max_turns"]),
         ("claims", ClaimRow, ["run", "scenario", "claim", "text", "required"]),
         ("attempts", AttemptRow, [*keys, "verdict", "error", "stop"]),
-        ("decisions", DecisionRow, [*keys, "claim", "passed", "reason", "confidence"]),
+        ("decisions", DecisionRow, [*keys, "claim", "passed", "reason"]),
         (
             "answers",
             AnswerRow,
@@ -449,7 +443,6 @@ COLUMNS = {  # (class, field): the columns it fills; () for a field that only ho
     ("RunSpec", "started"): ("runs.started",),
     ("RunSpec", "convy"): ("runs.convy",),
     ("RunSpec", "files"): (),
-    ("RunSpec", "trust"): ("runs.trust",),
     ("RunSpec", "claim_threshold"): ("runs.claim_threshold",),
     ("RunSpec", "limits"): (),
     ("Files", "agent"): ("runs.agent_file",),
@@ -479,9 +472,7 @@ COLUMNS = {  # (class, field): the columns it fills; () for a field that only ho
     ("NoVerdict", "error"): ("attempts.error",),
     ("Claim", "passed"): ("decisions.passed",),
     ("Claim", "reason"): (),
-    ("Claim", "confidence"): (),
     ("Reason", "text"): ("decisions.reason",),
-    ("Confidence", "value"): ("decisions.confidence",),
     ("Turn", "message"): (),
     ("Turn", "answer"): (),
     ("Turn", "seconds"): ("answers.seconds",),
@@ -590,12 +581,7 @@ def test_json_lines_give_every_row_back_with_null_and_empty_text_apart():
     ]
 
 
-def trusted(decision: DecisionRow, trust: float) -> bool:
-    """Pass rate: a decision without a confidence is trusted; else it is trusted at `trust`."""
-    return decision.confidence is None or decision.confidence >= trust
-
-
-def counted(tables: Tables, trust: float) -> dict[tuple[str, int], bool]:
+def counted(tables: Tables) -> dict[tuple[str, int], bool]:
     """Pass rate: every verdict and agent failure counts; scoring uses recorded requirements."""
     decisions: defaultdict[tuple[str, int], list[DecisionRow]] = defaultdict(list)
     for decision in tables.decisions().rows:
@@ -605,7 +591,7 @@ def counted(tables: Tables, trust: float) -> dict[tuple[str, int], bool]:
     found = {}
     for attempt in tables.attempts().rows:
         made = decisions[attempt.scenario, attempt.attempt]
-        held = {d.claim for d in made if d.passed and trusted(d, trust)}
+        held = {d.claim for d in made if d.passed}
         match attempt.verdict:
             case "failed":
                 found[attempt.scenario, attempt.attempt] = False
@@ -634,12 +620,12 @@ def tokens_per_attempt(tables: Tables) -> float:
     return mean(value for key, value in tokens.items() if key not in missing)
 
 
-def claim_counts(tables: Tables, trust: float) -> list[tuple[int, int]]:
-    """Scenarios: every decision counts, with low confidence treated as failure."""
+def claim_counts(tables: Tables) -> list[tuple[int, int]]:
+    """Scenarios: every decision counts, including negative decisions."""
     counts = []
     for c in tables.claims().rows:
         made = [
-            d.passed and trusted(d, trust)
+            d.passed
             for d in tables.decisions().rows
             if (d.scenario, d.claim) == (c.scenario, c.claim)
         ]
@@ -657,32 +643,27 @@ def played(
     return Outcome(scenario, attempt, Transcript(turns), verdict, "user_stop")
 
 
-def sure(passed: bool, value: float) -> Claim:
-    return Claim(passed, confidence=Confidence(value))
-
-
 NUMBERS = Run(
     Path("bot/numbers"),
     msgspec.structs.replace(
         SPEC,
         k=6,
-        trust=0.8,
         claim_threshold=1,
         scenarios=(Scenario("s", 2, "Ask.", (Requirement("one"), Requirement("two"))),),
     ),
     Finished(DAY),
-    (  # 0.8 is the trust: trusted at >=, so attempt 1 counts and claim one holds 3 of 4
+    (  # attempt 1 passes; claim one holds in 3 of 4 verdicts
         played(
             "s",
             1,
-            Verdict((sure(True, 0.8), sure(True, 0.9))),
+            Verdict((Claim(True), Claim(True))),
             answered(Usage(100, 10, cache_read=80), 1.0),
         ),
-        played("s", 2, Verdict((sure(True, 0.9), sure(True, 0.5))), answered(Usage(100, 10), 2.0)),
+        played("s", 2, Verdict((Claim(True), Claim(False))), answered(Usage(100, 10), 2.0)),
         played(
             "s",
             3,
-            Verdict((sure(False, 0.5), sure(False, 0.9))),
+            Verdict((Claim(False), Claim(False))),
             answered(Usage(200, 10, cache_read=20), 3.0),
         ),
         played("s", 4, Verdict((Claim(True), Claim(True))), answered(NoUsage(), 1.0)),
@@ -694,7 +675,7 @@ NUMBERS_TABLES = Tables((NUMBERS,))
 
 
 def test_the_pass_rate_is_the_share_of_counted_attempts_that_passed():
-    passed = list(counted(NUMBERS_TABLES, 0.8).values())
+    passed = list(counted(NUMBERS_TABLES).values())
     assert (sum(passed), len(passed)) == (2, 5)
 
 
@@ -713,21 +694,19 @@ def test_exported_tokens_reproduce_the_mean_of_complete_tasks(partial):
     assert tokens_per_attempt(Tables((run,))) == (160 if partial else 430 / 3)
 
 
-def test_a_claim_s_count_includes_low_confidence_as_failures():
-    assert claim_counts(NUMBERS_TABLES, 0.8) == [(3, 4), (2, 4)]
+def test_a_claim_s_count_includes_negative_decisions():
+    assert claim_counts(NUMBERS_TABLES) == [(3, 4), (2, 4)]
 
 
-@pytest.mark.parametrize(
-    ("trust", "threshold", "passed"), [(0.5, 0.5, True), (0.5, 1, False), (1, 0, False)]
-)
+@pytest.mark.parametrize(("threshold", "passed"), [(0.5, True), (1, False), (0, True)])
 def test_exported_requirements_reproduce_scoring_without_rewriting_judge_decisions(
-    trust, threshold, passed
+    threshold, passed
 ):
     run = msgspec.structs.replace(
-        RUN, spec=msgspec.structs.replace(SPEC, trust=trust, claim_threshold=threshold)
+        RUN, spec=msgspec.structs.replace(SPEC, claim_threshold=threshold)
     )
     tables = Tables((run,))
     first, second = tables.decisions().rows
-    assert (first.passed, first.confidence, second.passed) == (True, 0.9, False)
-    assert counted(tables, trust)["refund", 1] is passed
-    assert REFUND.score(VERDICT, trust=trust, threshold=threshold).passed is passed
+    assert (first.passed, second.passed) == (True, False)
+    assert counted(tables)["refund", 1] is passed
+    assert REFUND.score(VERDICT, threshold=threshold).passed is passed

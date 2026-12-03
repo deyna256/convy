@@ -47,11 +47,11 @@ Iterating over `tables` yields the seven tables below.
 
 | table | keys | columns |
 |---|---|---|
-| `runs` | `run` | `agent`, `version`, `user_model`, `judge_model`, `k`, `turn_timeout`, `trust`, `claim_threshold`, `convy`, `started`, `status` (`running`, `finished` or `interrupted`), `ended`, `agent_parallel`, `user_parallel`, `judge_parallel`, `agent_per_minute`, `user_per_minute`, `judge_per_minute`, `agent_file`, `models_file` (sha256), `format`, `path` (the run's folder inside `results/`, with `/`), `unreadable` |
+| `runs` | `run` | `agent`, `version`, `user_model`, `judge_model`, `k`, `turn_timeout`, `claim_threshold`, `convy`, `started`, `status` (`running`, `finished` or `interrupted`), `ended`, `agent_parallel`, `user_parallel`, `judge_parallel`, `agent_per_minute`, `user_per_minute`, `judge_per_minute`, `agent_file`, `models_file` (sha256), `format`, `path` (the run's folder inside `results/`, with `/`), `unreadable` |
 | `scenarios` | `run`, `scenario` | `instructions`, `max_turns` |
 | `claims` | `run`, `scenario`, `claim` | `text`, `required` |
 | `attempts` | `run`, `scenario`, `attempt` | `verdict` (`verdict`, `failed` or `no_verdict`), `error`, `stop` |
-| `decisions` | `run`, `scenario`, `attempt`, `claim` | `passed`, `reason`, `confidence` |
+| `decisions` | `run`, `scenario`, `attempt`, `claim` | `passed`, `reason` |
 | `answers` | `run`, `scenario`, `attempt`, `turn` | `message`, `answer`, `seconds`, `steps_complete`, `input`, `output`, `thinking`, `cache_read`, `cache_write` |
 | `steps` | `run`, `scenario`, `attempt`, `turn`, `step` | `kind` (`thought` or `call`), `call_kind` (`model` or `tool`, `None` for a thought), `text`, `name`, `started`, `seconds`, `input`, `output`, `thinking`, `cache_read`, `cache_write`, `sent`, `received` |
 
@@ -66,7 +66,7 @@ two runs share an ID, process their folders separately. Scenarios created throug
 need distinct IDs for these keys to be unique.
 
 `decisions.passed` is the judge's raw yes/no answer. The [example below](#a-full-example)
-applies trust, required claims and the claim threshold to calculate the pass rate.
+applies required claims and the claim threshold to calculate the pass rate.
 `answers.steps_complete` and `steps.call_kind` let you [interpret tool traces](agents.md#steps).
 
 ## Export
@@ -127,9 +127,7 @@ def pass_rate(run):
 
     claims = pd.DataFrame(tables.claims().records())
     decisions = decisions.merge(claims, on=["scenario", "claim", "run"], validate="many_to_one")
-    decisions["held"] = decisions["passed"] & (
-        decisions["confidence"].isna() | (decisions["confidence"] >= run.spec.trust)
-    )
+    decisions["held"] = decisions["passed"]
     decisions["required_failed"] = decisions["required"] & ~decisions["held"]
     attempts = decisions.groupby(["scenario", "attempt"])
     enough_claims = attempts["held"].mean() >= run.spec.claim_threshold
@@ -154,3 +152,6 @@ Spreadsheet software may interpret a cell starting with `=`, `+`, `-` or `@` as 
 convy may add columns. A rename or removal is a breaking change documented in the changelog.
 If you used ordered claim scales, remove references to `claims.grades`, `claims.threshold` and
 `decisions.grade`. Current exports contain yes/no decisions. See [the table format decision](decisions/0011-run-as-data.md).
+
+The current export no longer includes `runs.trust` or `decisions.confidence`. Update consumers
+that used these columns. Token breakdowns and answer steps keep their existing columns.

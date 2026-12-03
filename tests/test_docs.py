@@ -34,7 +34,7 @@ def test_running_from_python_is_public_api():
     names |= {"Comparison", "Requirement", "Score"}
     names |= {"Judge", "ChatJudge", "User", "SimulatedUser", "UserFinished"}
     names |= {"Thought", "Call", "Reported", "NotReported"}
-    names |= {"Reason", "NoReason", "Confidence", "NoConfidence"}
+    names |= {"Reason", "NoReason"}
     names |= {"TokenPaths"}
     names |= {"Tables", "Table", "RunRow", "ScenarioRow", "ClaimRow", "AttemptRow"}
     names |= {"DecisionRow", "AnswerRow", "StepRow"}

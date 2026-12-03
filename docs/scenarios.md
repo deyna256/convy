@@ -33,9 +33,7 @@ To update an older scenario with `grades` and `pass`, rewrite each graded claim 
 
 The judge returns one decision per claim. convy applies the run settings to those decisions.
 
-1. A claim holds when the judge said it passed and its confidence is at least the run's `trust`.
-   Missing confidence is accepted. Confidence below `trust` makes the claim fail, even if the raw
-   decision passed; it stays in the count.
+1. A claim holds when the judge said it passed.
 2. Claim completion is the number that hold divided by **all** claims, including required ones.
    Each claim counts equally.
 3. The attempt passes when every required claim holds and completion is at least the run's
@@ -55,8 +53,7 @@ zero, required claims must still pass.
   or the judge cannot return valid decisions, the attempt has no verdict. convy excludes it
   from the pass rate.
 
-Neither outcome has a claim completion percentage. A valid verdict with low-confidence
-decisions still receives a score.
+Neither outcome has a claim completion percentage. Every valid verdict receives a score.
 
 ## Running
 
@@ -65,7 +62,6 @@ uv run convy run support_bot -k 3                  # every scenario, three attem
 uv run convy run support_bot --scenarios 'refund-*'
 uv run convy run support_bot new_bot               # several agents, one after another
 uv run convy run support_bot --turn-timeout 60
-uv run convy run support_bot --trust 0.8           # fail claims below this confidence
 uv run convy run support_bot --claim-threshold 0.8 # require 80% and every required claim
 ```
 

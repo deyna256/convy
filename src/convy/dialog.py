@@ -141,20 +141,6 @@ class PatientUser(Struct, frozen=True):
         return await self.places.call(lambda: self.user.next(transcript, instructions))
 
 
-class Confidence(Struct, frozen=True, tag="confidence"):
-    """How sure the judge is of its decision on a claim: from 0 to 1."""
-
-    value: float
-
-    def __post_init__(self) -> None:
-        if not 0 <= self.value <= 1:  # NaN fails too
-            raise ValueError(f"confidence must be from 0 to 1, got {self.value}")
-
-
-class NoConfidence(Struct, frozen=True, tag="no_confidence"):
-    """The judge did not say how sure it is."""
-
-
 class Reason(Struct, frozen=True, tag="reason"):
     """Why the judge decided as it did."""
 
@@ -177,23 +163,10 @@ class PassDecision(Struct, frozen=True, forbid_unknown_fields=True):
 
 
 class Claim(Struct, frozen=True, forbid_unknown_fields=True):
-    """The judge's decision on one claim of a scenario, and how sure it is."""
+    """The judge's yes/no decision on one claim of a scenario, with an optional reason."""
 
     passed: bool = field(name="pass")
     reason: Reason | NoReason = NoReason()
-    confidence: Confidence | NoConfidence = NoConfidence()
-
-    def trusted(self, trust: float) -> bool:
-        """Whether confidence meets `trust`: a judge that did not say is trusted."""
-        match self.confidence:
-            case Confidence(value=value):
-                return value >= trust
-            case NoConfidence():
-                return True
-
-    def holds(self, trust: float) -> bool:
-        """A positive decision holds only when its confidence meets the run's trust."""
-        return self.passed and self.trusted(trust)
 
 
 class Verdict(Struct, frozen=True, tag="verdict"):

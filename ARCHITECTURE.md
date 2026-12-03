@@ -83,7 +83,7 @@ changing the files. `Tables` exposes the same observations as seven related tabl
 format and export columns are public contracts. Users choose how to analyze and present them.
 [Run format](docs/decisions/0005-runs.md) · [Export columns](docs/results.md)
 
-`Scenario.score` applies the required-claim rule, confidence cutoff and claim threshold for CLI progress, the
+`Scenario.score` applies the required-claim rule and claim threshold for CLI progress, the
 pass-rate threshold and the existing regression check. Journals and exports keep the judge's
 original decisions. [Scoring rules](docs/scenarios.md#passing-an-attempt)
 
