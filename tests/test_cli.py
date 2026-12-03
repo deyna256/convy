@@ -39,7 +39,7 @@ agent = JsonAgent(JsonEndpoint("https://bot.test", transport=locked), {"q": "{te
 
 
 def runs(project: Path, agent: str) -> list[Path]:
-    """The folders of the agent's runs, oldest first; each folder holds its report.html."""
+    """The folders of the agent's runs, oldest first; each folder holds its journal."""
     return sorted(path for path in (project / "results" / agent).iterdir() if path.is_dir())
 
 
@@ -103,7 +103,7 @@ def test_smoke_on_an_agent_that_rejects_us_fails(project: Path, capsys):
     assert "connection failed: [agent error: AgentFailure: POST" in capsys.readouterr().out
 
 
-def test_a_run_writes_its_folder_and_the_report(project: Path, capsys):
+def test_a_run_writes_its_journal_without_generating_html(project: Path, capsys):
     (project / "models.py").write_text(FAKE_MODELS)
     with time_machine.travel("2026-10-06 14:05:00+00:00", tick=False):
         assert convy("run", "echo", "--scenarios", "c*", "-k", "2") == 0
@@ -116,12 +116,11 @@ def test_a_run_writes_its_folder_and_the_report(project: Path, capsys):
     assert file.spec.convy == CONVY
     assert isinstance(file.status, Finished)
     assert len((folder / "attempts.jsonl").read_bytes().splitlines()) == 6
-    assert folder.name in (project / "results" / "index.html").read_text(encoding="utf-8")
-    assert '"agent":"echo"' in (folder / "report.html").read_text(encoding="utf-8")
+    assert not list((project / "results").rglob("*.html"))
     out = capsys.readouterr().out
     assert f"echo: run {folder.name}, 3 scenarios, 2 attempts each" in out
     assert out.count("✓") == 6
-    assert out.endswith(f"report: {folder.relative_to(project) / 'report.html'}\n")
+    assert out.endswith(f"results: {folder.relative_to(project)}\n")
 
 
 def test_a_custom_users_name_goes_into_the_run(project: Path):
@@ -187,26 +186,14 @@ def test_a_missing_setting_does_not_show_the_keys(
     assert "error: GatewayEnv: base_url: Field required" in err
 
 
-def test_a_run_names_broken_runs(project: Path, capsys):
+def test_a_run_leaves_unrelated_broken_runs_untouched(project: Path, capsys):
     (project / "models.py").write_text(FAKE_MODELS)
     (project / "results" / "x" / "broken").mkdir(parents=True)
     (project / "results" / "x" / "broken" / "run.json").write_text("oops\n")
     assert convy("run", "echo", "--scenarios", "clarify-*") == 0
     err = capsys.readouterr().err
-    assert f"skipped unreadable lines or a whole run: {Path('results', 'x', 'broken')}" in err
-
-
-def test_report_rebuilds_the_page_and_names_old_journals(project: Path, capsys):
-    (project / "results" / "runs" / "x").mkdir(parents=True)
-    (project / "results" / "runs" / "x" / "2026-10-06T14-05-00.000000.jsonl").write_text("{}\n")
-    main(["report"])
-    assert (project / "results" / "index.html").is_file()
-    out, err = capsys.readouterr()
-    assert out == f"index: {Path('results', 'index.html')}\n"
-    assert err == (
-        f"{Path('results', 'runs')} holds journals of convy 0.1, which this version does "
-        "not read; run the agents again\n"
-    )
+    assert err == ""
+    assert (project / "results" / "x" / "broken" / "run.json").read_text() == "oops\n"
 
 
 SLOW = """
@@ -291,7 +278,8 @@ def test_ctrl_c_interrupts_a_run_and_resume_plays_the_rest(
     out = capsys.readouterr().out
     assert f"slow: resuming run {folder.name}, {before} of 3 attempts recorded" in out
     assert out.count("✓") == 3 - before
-    assert "report: " in out
+    assert f"results: {folder.relative_to(project)}\n" in out
+    assert not list((project / "results").rglob("*.html"))
 
 
 def test_a_finished_run_is_not_resumed(project: Path, capsys):
@@ -899,3 +887,31 @@ def test_claim_threshold_and_required_flags_agree_in_progress_and_ci(
     file = msgspec.json.decode((folder / "run.json").read_bytes(), type=RunFile)
     assert file.spec.claim_threshold == float(threshold)
     assert file.spec.scenarios[0].claims[1].required is required
+
+
+def test_the_removed_report_command_is_rejected(project: Path, capsys):
+    assert convy("report") == 2
+    assert "invalid choice" in capsys.readouterr().err
+    assert not (project / "results").exists()
+
+
+@pytest.mark.parametrize(
+    ("decisions", "summary"),
+    [
+        (
+            '(Claim(True), Claim(True)), ModelFailure("judge down")',
+            "pass rate 1 of 1 (100.0%), at least 100%",
+        ),
+        ('ModelFailure("judge down")', "no attempt judged, below 100%"),
+    ],
+)
+def test_the_pass_rate_bar_excludes_attempts_without_a_verdict(
+    project: Path, capsys, decisions, summary
+):
+    (project / "models.py").write_text(
+        "from convy import Claim, ModelFailure, Models\n"
+        "from convy.fakes import FakeJudge, FakeUser\n"
+        f'models = Models(FakeUser("Hello!"), FakeJudge({decisions}))\n'
+    )
+    assert convy("run", "echo", "--scenarios", "clarify-*", "-k", "2", "--fail-under", "1") == 1
+    assert f"echo: {summary}\n" in capsys.readouterr().out

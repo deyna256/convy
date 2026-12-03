@@ -18,10 +18,11 @@ def test_run_from_python_example_runs(tmp_path: Path, monkeypatch: pytest.Monkey
     assert found is not None
     monkeypatch.chdir(tmp_path)
     exec(found[1], {})
-    page = (tmp_path / "results" / "echo" / "first" / "report.html").read_text(encoding="utf-8")
-    assert '"agent":"echo"' in page
-    workspace = (tmp_path / "results" / "index.html").read_text(encoding="utf-8")
-    assert "echo/first/report.html" in workspace
+    (run,) = convy.Runs(tmp_path / "results")
+    assert run.spec.agent == "echo"
+    assert len(run.outcomes) == 1
+    assert run.outcomes[0].transcript.turns[0].answer.text == "Hello!"
+    assert not list((tmp_path / "results").rglob("*.html"))
     written = (tmp_path / "results" / "echo" / "first" / "run.json").read_bytes()
     assert msgspec.json.decode(written, type=RunFile).spec.convy == version("convy")
 
@@ -29,14 +30,15 @@ def test_run_from_python_example_runs(tmp_path: Path, monkeypatch: pytest.Monkey
 def test_running_from_python_is_public_api():
     names = {"Bench", "Scenario", "Scenarios", "Matching", "Outcome", "Verdict", "NoVerdict"}
     names |= {"Claim", "Failed", "Transcript", "Turn", "Journal", "RunJournal", "RunSpec"}
-    names |= {"Files", "Running", "Finished", "Interrupted", "Run", "Runs", "Report"}
-    names |= {"Comparison", "Index", "Requirement", "Score"}
+    names |= {"Files", "Running", "Finished", "Interrupted", "Run", "Runs"}
+    names |= {"Comparison", "Requirement", "Score"}
     names |= {"Judge", "ChatJudge", "User", "SimulatedUser", "UserFinished"}
-    names |= {"Confidence", "NoConfidence"}
     names |= {"Thought", "Call", "Reported", "NotReported"}
-    names |= {"Reason", "NoReason"}
+    names |= {"Reason", "NoReason", "Confidence", "NoConfidence"}
     names |= {"TokenPaths"}
     names |= {"Tables", "Table", "RunRow", "ScenarioRow", "ClaimRow", "AttemptRow"}
     names |= {"DecisionRow", "AnswerRow", "StepRow"}
     assert names <= set(convy.__all__)
     assert all(hasattr(convy, name) for name in convy.__all__)
+    assert not hasattr(convy, "Report")
+    assert not hasattr(convy, "Index")

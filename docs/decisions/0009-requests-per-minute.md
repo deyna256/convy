@@ -20,9 +20,9 @@ The retry budget starts at the first refusal. The initial wait for a slot or sch
 time therefore leaves the full budget available. See [busy services](0008-busy-services.md).
 
 Configure `agent_per_minute`, `user_per_minute` and `judge_per_minute` alongside the concurrency
-limits. An agent-specific table can override `per_minute`. The workspace compares the initial
-limits recorded in each run. Resume warns about a change to either of the agent's limits.
-See [Runs](../runs.md#how-much-runs-at-once) and [the workspace decision](0014-runs-workspace.md).
+limits. An agent-specific table can override `per_minute`. The specification and exports keep
+the initial limits recorded in each run. Resume warns about a change to either of the agent's limits.
+See [Runs](../runs.md#how-much-runs-at-once) for configuration.
 
 ## Alternatives and consequences
 

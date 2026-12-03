@@ -82,7 +82,7 @@ agent = SupportBot()
 ```
 
 An exception from `answer` normally fails the turn. convy records the error message in the
-dialogue and report, so keep secrets out of exceptions.
+saved dialogue, so keep secrets out of exceptions.
 
 ## A busy service
 
@@ -222,7 +222,7 @@ uses the same counter during the run. See [Run limits](runs.md#how-much-runs-at-
 
 ## Steps
 
-Use `steps` to show thoughts and calls in order alongside the answer. convy removes these
+Use `steps` to record thoughts and calls in order alongside the answer. convy removes these
 steps before passing the dialogue to the simulated user or judge.
 
 ```python
@@ -253,7 +253,7 @@ return Answer(
   `datetime.now(UTC)`, or the start of a span from your tracer. `seconds` is how long it took.
 - `usage`, `sent` and `received` are optional. `Reported("")` is text that was empty, such as a
   search that found nothing; `NotReported()`, the default, is text you did not give.
-- convy shows the steps as you give them without reconciling their time or tokens with the
+- convy stores the steps as you give them without reconciling their time or tokens with the
   answer; see [why](decisions/0010-answer-steps.md). An invalid call kind, a call without a name
   or a time zone, or seconds below 0 fails the turn as an agent error.
 
@@ -263,8 +263,8 @@ retry or failed invocation. The example above leaves it false because it shows o
 lookup. A complete trace may omit thinking, since thoughts are not calls.
 
 An answer with no calls can explicitly report that fact with `Answer(text, steps_complete=True)`.
-An empty or partial trace with `steps_complete=False` has an unknown tool count. Complete traces
-enable [tool invocations per task](report.md#tool-invocations); partial steps remain visible.
+An empty or partial trace with `steps_complete=False` has an unknown tool count. A complete trace
+allows a consumer to count tool invocations; partial steps remain available for inspection.
 
 ### Thinking
 

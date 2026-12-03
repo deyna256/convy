@@ -5,11 +5,9 @@ agents in one command, each gets its own run folder.
 
 ```text
 results/
-├── index.html                          # runs workspace and links to the reports
 ├── export/                             # convy export: every table as CSV and JSON Lines
 └── support_bot/
     └── 2026-10-07T14-02-11_a3f9/       # a run: when it started, and a random part
-        ├── report.html                 # the run's report
         ├── run.json                    # what it played and with what, and whether it finished
         ├── run.lock                    # held by the process that plays the run
         └── attempts.jsonl              # a line per attempt
@@ -21,7 +19,7 @@ agent and convy versions, limits, scoring settings, and hashes of `agents/<agent
 
 ## Run format compatibility
 
-The current run format is 9. Older standalone HTML reports still open. To resume, rebuild, or
+The current run format is 9. Older standalone HTML reports still open. To resume or
 export an older run, use a convy version that supports its format. To start fresh with this
 version, give each Python `Call` a [kind](agents.md#steps) and replace graded scenarios with
 [yes/no claims](scenarios.md).
@@ -108,7 +106,7 @@ convy warns that the run combines timings measured under different loads.
 
 ## Forget a run
 
-Delete its folder and run `convy report` to rebuild the index.
+Delete its folder.
 
 ## Exit codes
 
@@ -141,5 +139,17 @@ The command prints a verdict and lists any comparable scenarios whose pass rate 
 with 3 for a statistically supported regression, or if either run is unfinished, the scoring
 settings differ, or no unchanged scenario has counted attempts in both runs. Without the flag,
 `convy compare` prints the same verdict and exits with 0 for two readable, uniquely identified
-runs. See [how the test works](report.md#compare-two-runs).
+runs.
+
+The check uses unchanged scenarios with counted attempts in both runs. Agent failures count as
+failed attempts; attempts without a verdict are excluded. A regression requires a lower overall
+pass rate and evidence of a decline in an exact two-sided test at the 5% level. Small samples
+often give an inconclusive result. The command requires finished runs with matching trust and claim thresholds.
 Use enough attempts and the same models and settings for a meaningful baseline.
+
+## Build your own report
+
+`convy run` and `convy resume` print the saved run folder. They do not generate HTML.
+Use [Run from Python](python.md) to read the original records, or [Results as data](results.md)
+to export tables. The `convy report` command and the `Report` and `Index` Python classes have
+been removed. Previously generated standalone HTML files can still be opened as saved.

@@ -67,7 +67,7 @@ need distinct IDs for these keys to be unique.
 
 `decisions.passed` is the judge's raw yes/no answer. The [example below](#a-full-example)
 applies trust, required claims and the claim threshold to calculate the pass rate.
-`answers.steps_complete` and `steps.call_kind` let you [count tool calls](report.md#tool-invocations).
+`answers.steps_complete` and `steps.call_kind` let you [interpret tool traces](agents.md#steps).
 
 ## Export
 
@@ -86,10 +86,20 @@ distinction.
 If an export stops partway through, the folder can contain a mix of old and new files. Close any
 open files and run the export again.
 
-## How convy makes its numbers
+## Interpret the observations
 
-See [the report tiles](report.md#tiles) for pass rates and
-[measured population](report.md#measured-population) for means, medians and coverage.
+Choose the population and aggregation for your analysis. Answer durations measure individual
+agent replies; they exclude opening and closing a conversation, waiting to retry and running
+the simulated user or judge. Call times use the agent's clock, and calls may overlap.
+
+Token totals on an answer and on its calls are separate observations. A trace may be incomplete,
+and call tokens may already be included in the answer's total. Missing usage is unknown, while
+reported zero is a measurement. `steps_complete` identifies answers with a complete call trace;
+`call_kind` distinguishes model calls from tool calls.
+
+The CLI's [scoring rule](scenarios.md#passing-an-attempt) and
+[exit codes](runs.md#exit-codes) describe its built-in pass-rate checks. The stored decisions
+remain available for a different interpretation.
 
 ## A full example
 

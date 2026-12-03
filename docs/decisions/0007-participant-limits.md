@@ -22,8 +22,7 @@ for model limits and [Locust](https://locust.readthedocs.io/en/stable/configurat
 configuration.
 
 A run records its initial limits. Resume uses the project's current limits and warns if the
-agent's limit changed. The [workspace](0014-runs-workspace.md) checks the recorded limits before
-showing a difference from a reference run.
+agent's limit changed. The saved run specification and exports include the initial limits.
 
 ## Alternatives and consequences
 

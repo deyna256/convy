@@ -1,4 +1,4 @@
-"""The `convy` command: `init`, `run`, `resume`, `report`, `compare` and `export`. It prints and
+"""The `convy` command: `init`, `run`, `resume`, `compare` and `export`. It prints and
 picks the exit code."""
 
 import asyncio
@@ -30,11 +30,12 @@ from convy.bench import (
     RunJournal,
     RunSpec,
 )
+from convy.comparison import Comparison, Tallies
 from convy.dialog import ChatJudge, Failed, NoVerdict, Verdict
 from convy.fakes import FakeModel, FakeUser, MemoryJournal
 from convy.model import Models
 from convy.project import Project, ProjectAgent
-from convy.report import Comparison, Run, Runs, Summary
+from convy.runs import Run, Runs
 from convy.scenario import Matching, Outcome, Requirement, Scenario
 from convy.tables import Tables
 
@@ -90,32 +91,11 @@ class Invalid(Struct, frozen=True):
             print(f"error: {self.error.title}: {field}: {found['msg']}", file=sys.stderr)
 
 
-class Rebuilt(Struct, frozen=True):
-    """A project's report, written again from its runs, as the command shows it."""
-
-    project: Project
-
-    def show(self) -> None:
-        if self.project.old_journals():
-            print(
-                f"{self.project.results() / 'runs'} holds journals of convy 0.1, which this "
-                "version does not read; run the agents again",
-                file=sys.stderr,
-            )
-        for path in self.project.report():
-            print(
-                f"skipped unreadable lines or a whole run: {self.project.results() / path}",
-                file=sys.stderr,
-            )
-        print(f"index: {self.project.index()}")
-
-
 class Recorded(Struct, frozen=True):
     """A run played into its folder, as the command shows it: on Ctrl+C it says what was
-    recorded and how to continue, rebuilds the report and exits with 130; a run another process
+    recorded and how to continue, and exits with 130; a run another process
     plays is an error, exit 2."""
 
-    project: Project
     journal: RunJournal
 
     def outcomes(
@@ -126,11 +106,10 @@ class Recorded(Struct, frozen=True):
             return asyncio.run(self.journal.play(bench, agent, printed, done))
         except KeyboardInterrupt:
             spec = self.journal.spec
-            run = Runs(self.project.results()).read(self.journal.folder())
+            run = Runs(self.journal.directory).read(self.journal.folder())
             print(f"interrupted: {len(run.done())} of {len(spec.pairs())} attempts recorded")
             print(f"resume with: convy resume {spec.short()}")
-            Rebuilt(self.project).show()
-            print(f"report: {self.project.report_page(spec)}")
+            print(f"results: {self.journal.folder()}")
             raise SystemExit(130) from None
         except RunInUse as error:
             print(f"error: {error}", file=sys.stderr)
@@ -204,27 +183,27 @@ class RunCommand(BaseModel):
                 outcomes = asyncio.run(self.smoked(bench, agent, loaded.name))
             else:
                 journal = self.journal(project, bench, loaded, fingerprints[loaded.name])
-                outcomes = Recorded(project, journal).outcomes(bench, agent)
+                outcomes = Recorded(journal).outcomes(bench, agent)
                 played.append(journal)
             failed |= any(outcome.failed() for outcome in outcomes)
         below = False
         if not self.smoke:
-            Rebuilt(project).show()
             for journal in played:
-                print(f"report: {project.report_page(journal.spec)}")
+                print(f"results: {journal.folder()}")
                 if self.fail_under is not None:
-                    below |= self.below(self.fail_under, project, journal)
+                    below |= self.below(self.fail_under, journal)
         raise SystemExit(1 if failed else 3 if below else 0)
 
-    def below(self, bar: float, project: Project, journal: RunJournal) -> bool:
+    def below(self, bar: float, journal: RunJournal) -> bool:
         """Whether the run's pass rate is below the bar, saying so; no judged attempt is below."""
-        summary = Summary(Runs(project.results()).read(journal.folder()))
-        metrics = summary.metrics(summary.scenarios().values())
-        low = metrics.rate is None or metrics.rate < bar
+        run = Runs(journal.directory).read(journal.folder())
+        tallies = Tallies(run).scenarios().values()
+        passed = sum(t.held for t in tallies)
+        judged = sum(t.judged for t in tallies)
+        rate = passed / judged if judged else None
+        low = rate is None or rate < bar
         seen = (
-            "no attempt judged"
-            if metrics.rate is None
-            else f"pass rate {metrics.passed} of {metrics.judged} ({metrics.rate:.1%})"
+            "no attempt judged" if rate is None else f"pass rate {passed} of {judged} ({rate:.1%})"
         )
         print(f"{journal.spec.agent}: {seen}, {'below' if low else 'at least'} {bar * 100:.10g}%")
         return low
@@ -326,15 +305,9 @@ class ResumeCommand(BaseModel):
         bench = Bench(spec.scenarios, models, spec.k, limits)
         agent = TimeLimited(loaded.agent, spec.turn_timeout)
         journal = RunJournal(project.results(), spec)
-        outcomes = Recorded(project, journal).outcomes(bench, agent, run.done())
-        Rebuilt(project).show()
-        print(f"report: {project.report_page(spec)}")
+        outcomes = Recorded(journal).outcomes(bench, agent, run.done())
+        print(f"results: {journal.folder()}")
         raise SystemExit(int(any(outcome.failed() for outcome in outcomes)))
-
-
-class ReportCommand(BaseModel):
-    def cli_cmd(self) -> None:
-        Rebuilt(Project(Path())).show()
 
 
 class CompareCommand(BaseModel):
@@ -429,7 +402,6 @@ class Convy(BaseSettings):
     resume: CliSubCommand[ResumeCommand] = Field(
         description="play the rest of a run that was stopped, as it started"
     )
-    report: CliSubCommand[ReportCommand] = Field(description="rebuild the pages in results/")
     compare: CliSubCommand[CompareCommand] = Field(
         description="compare the pass rates of two runs: before, then after"
     )

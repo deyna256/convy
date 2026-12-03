@@ -13,10 +13,11 @@ of steps could mean the agent made no calls or that it reported none.
 Every `Call` declares `kind="model"` or `kind="tool"`. The answer sets `steps_complete=True`
 when it records every call. The flag defaults to false. See [Agent steps](../agents.md#steps).
 
-The journal and export store these fields. The report counts tool calls only for tasks with
-at least one recorded answer and complete traces for every answer. A complete trace with no
-tool calls counts as zero. Partial traces remain available for inspection. Before judging, convy removes the trace and clears the
-completeness flag, as described in [decision 10](0010-answer-steps.md). See [tool coverage](../report.md#tool-invocations).
+The journal and export store these fields. Consumers can derive a complete task tool count
+when at least one answer is recorded and every answer has a complete trace. A complete trace
+with no tool calls counts as zero. Partial traces remain available for inspection. Before
+judging, convy removes the trace and clears the completeness flag, as described in
+[decision 10](0010-answer-steps.md). See [answer steps](../agents.md#steps).
 
 ## Alternatives and consequences
 

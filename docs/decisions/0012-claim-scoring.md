@@ -16,9 +16,9 @@ decisions, then checks two conditions. Every required claim must hold, and the f
 **all** claims that hold must meet `claim_threshold`. The default threshold is 1.0.
 [Passing an attempt](../scenarios.md#passing-an-attempt)
 
-`Scenario.score` supplies this calculation to the CLI and report. The journal and
-[exports](0011-run-as-data.md) keep the original decisions, reasons and confidence. A report
-can therefore show whether a claim failed because the judge said no or because its confidence
+`Scenario.score` supplies this calculation to the CLI. The journal and
+[exports](0011-run-as-data.md) keep the original decisions, reasons and confidence. Consumers
+can determine whether a claim failed because the judge said no or because its confidence
 was too low.
 
 The run saves the scenario's required flags and the run's thresholds for resume. Changing a

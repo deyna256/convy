@@ -12,7 +12,7 @@ from convy.bench import Limits, Running, RunSpec
 from convy.fakes import Echo
 from convy.model import Models
 from convy.project import Project
-from convy.report import Run
+from convy.runs import Run
 from convy.scenario import Scenario
 
 
@@ -46,22 +46,6 @@ def test_init_skips_compiled_files(tmp_path: Path):
     write(template / "agents" / "__pycache__" / "echo.cpython-312.pyc", "compiled")
     created = Project(tmp_path / "new").copied(template, tmp_path / "new")
     assert created == [tmp_path / "new" / "agents" / "echo.py"]
-
-
-def test_report_writes_the_page_and_returns_broken_runs(tmp_path: Path):
-    write(tmp_path / "results" / "bot" / "broken" / "run.json", "oops\n")
-    project = Project(tmp_path)
-    assert project.report() == (Path("bot/broken"),)
-    assert project.index().is_file()
-
-
-def test_old_journals_are_found_but_an_agent_named_runs_is_not_one(tmp_path: Path):
-    project = Project(tmp_path)
-    write(tmp_path / "results" / "runs" / "2026-10-06T14-05-00_a3f9" / "run.json", "{}")
-    write(tmp_path / "results" / "runs" / "2026-10-06T14-05-00_a3f9" / "attempts.jsonl", "{}\n")
-    assert not project.old_journals()
-    write(tmp_path / "results" / "runs" / "bot" / "2026-10-06T14-05-00.000000.jsonl", "{}")
-    assert project.old_journals()
 
 
 def test_files_are_fingerprinted_to_tell_a_change(tmp_path: Path):

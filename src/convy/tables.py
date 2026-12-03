@@ -25,7 +25,7 @@ from convy.dialog import (
     Turn,
     Verdict,
 )
-from convy.report import Run
+from convy.runs import Run
 from convy.scenario import Outcome, Requirement, Stop
 
 type Tokens = tuple[int | None, int | None, int | None, int | None, int | None]

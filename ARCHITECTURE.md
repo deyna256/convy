@@ -13,8 +13,8 @@ convy run → RunJournal.play → Bench.run → Scenario.outcome
 ```
 
 Each run has a folder under `results/<agent>/<run>/`. The journal writes the configuration and
-status to `run.json` and appends each completed attempt to `attempts.jsonl`. Reports, comparisons
-and exports read those files and can run offline.
+status to `run.json` and appends each completed attempt to `attempts.jsonl`. Reading, comparison
+and export work offline from those files.
 
 ## Code map
 
@@ -24,13 +24,14 @@ and the `convy.fakes` module. See [Run from Python](docs/python.md) for a workin
 | Module | Responsibility |
 |---|---|
 | `cli.py` | Parse commands, print progress and errors, and set exit codes. |
-| `project.py`, `env.py` | Load project files and settings, identify the agent build, and write reports and exports. |
+| `project.py`, `env.py` | Load project files and settings, identify the agent build, and write exports. |
 | `template/` | Files copied by `convy init`. |
 | `agent.py`, `http.py` | Define conversations, answers, token counts and calls. Connect JSON APIs and apply time limits. |
 | `model.py`, `dialog.py` | Run the simulated user and judge, record the dialogue and validate their results. |
 | `scenario.py` | Load YAML scenarios, play one attempt and score its claims. |
 | `bench.py`, `busy.py` | Schedule attempts, limit and retry requests, and record the run. |
-| `report.py`, `pages/` | Read journals, calculate metrics, build HTML pages and check for regressions. |
+| `runs.py` | Read saved specifications, statuses and outcomes from journals. |
+| `comparison.py` | Check pass-rate regressions for the existing CLI and Python interface. |
 | `tables.py` | Export runs as seven related tables, in memory, CSV or JSON Lines. |
 | `fakes.py` | Provide working agents, models, judges and a journal for tests and examples. |
 
@@ -54,10 +55,10 @@ convy follows Yegor Bugayenko's *Elegant Objects* with the Python conventions be
 5. **Give missing domain values explicit types.** Examples include `NoUsage`, `NotReported`,
    `NoReason` and `NoVerdict`. msgspec tags these records so a reader can restore their types.
    Use `None` for an omitted optional argument, an external JSON null or a missing value in
-   report and export data.
+   export data.
 6. **Keep storage separate from domain objects.** `RunJournal` writes journal records and
-   `Runs` reads them. Keep serialization methods off domain records. Pages and tables have
-   their own output formats.
+   `Runs` reads them. Keep serialization methods off domain records. Tables have their own
+   output formats.
 7. **Validate data where it enters convy.** Decode YAML, journals, HTTP replies and settings
    into typed records. Validate agent answers and custom judge decisions against their journal
    types. A judge must return one decision per claim. Use pydantic for settings and msgspec for
@@ -75,17 +76,16 @@ convy follows Yegor Bugayenko's *Elegant Objects* with the Python conventions be
 Conversations keep session state. Fakes, the in-memory journal and the request limiter also
 keep mutable state. Each bench run gets its own limiters.
 
-## The report
+## Saved results
 
-`Scenario.score` applies the required-claim rule, confidence check and claim threshold for the
-CLI and both report pages. Journals and exports keep the judge's original decisions.
-[Scoring rules](docs/scenarios.md#passing-an-attempt)
+`Run` holds the recorded specification, status and outcomes. `Runs` reads these records without
+changing the files. `Tables` exposes the same observations as seven related tables. The journal
+format and export columns are public contracts. Users choose how to analyze and present them.
+[Run format](docs/decisions/0005-runs.md) · [Export columns](docs/results.md)
 
-`Summary` calculates the numbers for the run report and the index. The index stores summaries
-and links to the detailed report for individual attempts and dialogues. Each HTML page embeds
-its own data, scripts and styles. Page data is internal because convy writes it alongside the code
-that reads it. The journal format and export columns are public contracts.
-[Reports](docs/report.md) · [Run format](docs/decisions/0005-runs.md) · [Export columns](docs/results.md)
+`Scenario.score` applies the required-claim rule, confidence cutoff and claim threshold for CLI progress, the
+pass-rate threshold and the existing regression check. Journals and exports keep the judge's
+original decisions. [Scoring rules](docs/scenarios.md#passing-an-attempt)
 
 ## Concurrency and retries
 
@@ -125,7 +125,7 @@ A regular CLI run loads `models.py` once per agent. The smoke check uses built-i
 Project modules run in the convy process and can import other files in their project.
 
 Use `SecretStr` for API keys. Report settings errors by field and message, and omit URL query
-strings from diagnostics. Save user and judge names in the journal. Treat agent replies as untrusted
-text when rendering HTML. [Security policy](SECURITY.md)
+strings from diagnostics. Save user and judge names in the journal. Consumers must treat agent
+replies as untrusted text when building reports. [Security policy](SECURITY.md)
 
 Adding a runtime dependency requires an [architecture decision](docs/decisions/0004-dependencies.md).

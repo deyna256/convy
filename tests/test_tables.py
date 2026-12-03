@@ -1,5 +1,5 @@
 import json
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from statistics import mean
@@ -12,7 +12,6 @@ from convy import (
     AttemptRow,
     ClaimRow,
     DecisionRow,
-    Report,
     Requirement,
     RunRow,
     ScenarioRow,
@@ -32,7 +31,7 @@ from convy.dialog import (
     Turn,
     Verdict,
 )
-from convy.report import Run
+from convy.runs import Run
 from convy.scenario import Outcome, Scenario
 
 DAY = datetime(2026, 10, 6, tzinfo=UTC)
@@ -618,12 +617,6 @@ def counted(tables: Tables, trust: float) -> dict[tuple[str, int], bool]:
     return found
 
 
-def stable(tables: Tables, k: int, trust: float) -> int:
-    """Stable scenarios: those whose `k` attempts were all played, counted and passed."""
-    passed = Counter(scenario for (scenario, _), held in counted(tables, trust).items() if held)
-    return sum(times == k for times in passed.values())
-
-
 def seconds_per_answer(tables: Tables) -> float:
     """Time per answer: the mean of the answers' seconds."""
     return mean(a.seconds for a in tables.answers().rows)
@@ -639,17 +632,6 @@ def tokens_per_attempt(tables: Tables) -> float:
         else:
             missing.add((a.scenario, a.attempt))
     return mean(value for key, value in tokens.items() if key not in missing)
-
-
-def cache_share(tables: Tables) -> float:
-    """Tokens per attempt: the sum of `cache_read` over the sum of input, both over the answers
-    that report `cache_read`."""
-    pairs = [
-        (a.cache_read, a.input)
-        for a in tables.answers().rows
-        if a.cache_read is not None and a.input is not None
-    ]
-    return sum(read for read, _ in pairs) / sum(spent for _, spent in pairs)
 
 
 def claim_counts(tables: Tables, trust: float) -> list[tuple[int, int]]:
@@ -708,53 +690,16 @@ NUMBERS = Run(
         played("s", 6, NoVerdict("judge down")),
     ),
 )
-NUMBERS_PAGE = Report(NUMBERS).page()
 NUMBERS_TABLES = Tables((NUMBERS,))
-CONSISTENCY = Run(
-    Path("bot/consistency"),
-    msgspec.structs.replace(
-        SPEC,
-        k=2,
-        trust=0.5,
-        scenarios=(
-            Scenario("a", 2, "Ask.", (Requirement("one"),)),
-            Scenario("b", 2, "Ask.", (Requirement("solved"),)),
-            Scenario("c", 2, "Ask.", (Requirement("one"),)),
-            Scenario("d", 2, "Ask.", (Requirement("one"),)),
-            Scenario("e", 2, "Ask.", (Requirement("one"),)),
-        ),
-    ),
-    Finished(DAY),
-    (
-        played("a", 1, Verdict((Claim(True),))),
-        played("a", 2, Verdict((Claim(True),))),
-        played("b", 1, Verdict((Claim(True, confidence=Confidence(0.9)),))),
-        played("b", 2, Verdict((Claim(False, confidence=Confidence(0.1)),))),
-        played("c", 1, Verdict((Claim(True),))),
-        played("d", 1, Verdict((Claim(True),))),
-        played("d", 2, Verdict((Claim(False),))),
-        played("e", 1, Verdict((Claim(True),))),
-        played("e", 2, Verdict((sure(True, 0.1),))),
-    ),
-)  # stable: a only; c has an attempt not played, d one that failed, e one below trust
-CONSISTENCY_PAGE = Report(CONSISTENCY).page()
-CONSISTENCY_TABLES = Tables((CONSISTENCY,))
 
 
 def test_the_pass_rate_is_the_share_of_counted_attempts_that_passed():
     passed = list(counted(NUMBERS_TABLES, 0.8).values())
-    metrics = NUMBERS_PAGE.metrics
-    assert (sum(passed), len(passed)) == (metrics.passed, metrics.judged) == (2, 5)
-
-
-def test_a_stable_scenario_has_its_k_attempts_counted_and_passed():
-    assert stable(CONSISTENCY_TABLES, 2, 0.5) == CONSISTENCY_PAGE.metrics.stable == 1
+    assert (sum(passed), len(passed)) == (2, 5)
 
 
 def test_the_time_per_answer_is_the_mean_of_the_answers_seconds():
-    seconds = NUMBERS_PAGE.views.all.numbers.seconds
-    assert seconds is not None
-    assert seconds_per_answer(NUMBERS_TABLES) == seconds.mean == 1.75
+    assert seconds_per_answer(NUMBERS_TABLES) == 1.75
 
 
 @pytest.mark.parametrize("partial", [False, True])
@@ -765,22 +710,11 @@ def test_exported_tokens_reproduce_the_mean_of_complete_tasks(partial):
             first, transcript=first.transcript.with_turn(answered(NoUsage(), 1.0))
         )
     run = msgspec.structs.replace(NUMBERS, outcomes=(first, *rest))
-    tokens = Report(run).page().views.all.numbers.attempt_tokens
-    assert tokens is not None
-    assert tokens_per_attempt(Tables((run,))) == tokens.mean == (160 if partial else 430 / 3)
-
-
-def test_the_cache_share_is_over_the_answers_that_report_a_cache_read():
-    assert cache_share(NUMBERS_TABLES) == NUMBERS_PAGE.metrics.cached == 100 / 300
+    assert tokens_per_attempt(Tables((run,))) == (160 if partial else 430 / 3)
 
 
 def test_a_claim_s_count_includes_low_confidence_as_failures():
-    (scenario,) = NUMBERS_PAGE.scenarios
-    assert (
-        claim_counts(NUMBERS_TABLES, 0.8)
-        == [(c.held, c.judged) for c in scenario.claims]
-        == [(3, 4), (2, 4)]
-    )
+    assert claim_counts(NUMBERS_TABLES, 0.8) == [(3, 4), (2, 4)]
 
 
 @pytest.mark.parametrize(
@@ -796,5 +730,4 @@ def test_exported_requirements_reproduce_scoring_without_rewriting_judge_decisio
     first, second = tables.decisions().rows
     assert (first.passed, first.confidence, second.passed) == (True, 0.9, False)
     assert counted(tables, trust)["refund", 1] is passed
-    metrics = Report(run).page().metrics
-    assert (metrics.passed, metrics.judged) == (int(passed), 2)
+    assert REFUND.score(VERDICT, trust=trust, threshold=threshold).passed is passed

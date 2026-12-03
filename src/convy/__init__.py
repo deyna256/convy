@@ -27,6 +27,7 @@ from convy.bench import (
     RunSpec,
 )
 from convy.busy import Busy, Patience, Places
+from convy.comparison import Comparison
 from convy.dialog import (
     ChatJudge,
     Claim,
@@ -47,7 +48,7 @@ from convy.dialog import (
 from convy.env import Env
 from convy.http import HttpFailure, JsonAgent, JsonEndpoint, Tls, TokenPaths
 from convy.model import Model, ModelFailure, Models, OpenAiModel
-from convy.report import Comparison, Index, Report, Run, Runs
+from convy.runs import Run, Runs
 from convy.scenario import Matching, Outcome, Requirement, Scenario, Scenarios, Score
 from convy.tables import (
     AnswerRow,
@@ -82,7 +83,6 @@ __all__ = [
     "Files",
     "Finished",
     "HttpFailure",
-    "Index",
     "Interrupted",
     "Journal",
     "JsonAgent",
@@ -104,7 +104,6 @@ __all__ = [
     "Patience",
     "Places",
     "Reason",
-    "Report",
     "Reported",
     "Requirement",
     "Run",

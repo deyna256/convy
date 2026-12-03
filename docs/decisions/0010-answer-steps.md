@@ -18,12 +18,12 @@ unreliable, and showing it to a judge can change the verdict.
 
 An agent implementation can attach an ordered list of `Thought` and `Call` steps to its
 `Answer`, alongside the reply and its total usage. Calls carry timestamps with a time zone
-so the report can place them on the agent's timeline. Sent and received text can be missing;
+so consumers can place them on the agent's timeline. Sent and received text can be missing;
 a reported empty string remains distinguishable from missing text.
 [Agent steps](../agents.md#steps) · [Tool counts](0013-tool-invocations.md)
 
-The report shows the step durations and tokens the agent supplied. It keeps the total answer
-usage separate because a trace can omit calls. It measures total answer time on convy's clock.
+The journal stores the step durations and tokens the agent supplied. It keeps total answer
+usage separate because a trace can omit calls. convy measures answer time on its own clock.
 
 The judge evaluates the exchange without seeing these steps. A Python judge receives a transcript
 with empty steps and `steps_complete=False`; turn durations and reported usage remain in its

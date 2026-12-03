@@ -1,7 +1,7 @@
 # Run from Python
 
 A `Bench` runs scenarios against an agent. A `RunJournal` saves each attempt to disk.
-This example runs locally with an echo agent and fake models, then writes both HTML reports.
+This example runs locally with an echo agent and fake models, then reads the recorded results.
 Run it in a directory where `results/echo/first/` does not already exist.
 
 ```python
@@ -12,11 +12,9 @@ from pathlib import Path
 from convy import (
     Bench,
     Claim,
-    Index,
     Limits,
     Models,
     Reason,
-    Report,
     Requirement,
     RunJournal,
     Runs,
@@ -49,7 +47,6 @@ spec = RunSpec(
     turn_timeout=600,
     scenarios=bench.scenarios,
     started=datetime.now().astimezone(),
-    trust=0.0,  # minimum confidence for a claim to hold
     claim_threshold=1.0,  # fraction of all claims needed, with every required claim holding
     limits=bench.limits,
 )
@@ -58,16 +55,19 @@ journal = RunJournal(results, spec)
 journal.create()
 agent = TimeLimited(Echo(), spec.turn_timeout)
 asyncio.run(journal.play(bench, agent, journal))
-runs = tuple(Runs(results))
-for run in runs:
-    (results / run.path / "report.html").write_text(Report(run).html(), encoding="utf-8")
-(results / "index.html").write_text(Index(runs).html(), encoding="utf-8")
+for run in Runs(results):
+    scenarios = {s.id: s for s in run.spec.scenarios}
+    for outcome in run.outcomes:
+        scenario = scenarios[outcome.scenario]
+        print(scenario.id, outcome.attempt, outcome.stop)
+        print(outcome.transcript.as_text())
 ```
 
-Open `results/index.html` to [compare runs](report.md#runs-workspace), or open a run's
-`report.html` to read its dialogues. For the CLI regression check, use
-`Comparison(before, after).check()`. It returns the summary text and a boolean that is true
-when the check fails. To analyze runs in pandas or polars, see [Results as data](results.md).
+The run's `spec` holds its scenario definitions and settings. Each outcome holds the dialogue,
+raw judge decisions and stop reason. Use these records to build your own analysis or report.
+For flat tables, CSV and JSON Lines, see [Results as data](results.md).
+The existing CLI regression check is also available as `Comparison(before, after).check()`;
+it returns the summary text and a boolean that is true when the check fails.
 
 Replace `Echo()` with your agent and the fakes with your [user](users.md) and [judge](judge.md).
 Use `Bench(..., patience=Patience(seconds=300))` to change the default 120-second retry budget
@@ -77,10 +77,9 @@ for busy services. `RunJournal.play` raises `RunInUse` if another process holds 
 
 Define each claim as a `Requirement(text, required=False)`. YAML also accepts plain strings.
 The judge returns a `Claim` for each requirement. Its `passed` field is the original decision.
-`claim.holds(trust)` applies the confidence cutoff.
 
-Call `scenario.score(verdict, trust=0.8, threshold=0.8)` to score the whole attempt.
+Call `scenario.score(verdict, threshold=0.8)` to score the whole attempt.
 The returned `Score` gives the counts (`held`, `total`), the fraction that held (`fraction`),
 the numbers of any failed required claims (`required_failed`, starting at 1), the `threshold`,
-and the result (`passed`). Defaults are `trust=0` and `threshold=1`.
+and the result (`passed`). The default is `threshold=1`.
 Only attempts with a judge's verdict have a score. See [Passing an attempt](scenarios.md#passing-an-attempt).

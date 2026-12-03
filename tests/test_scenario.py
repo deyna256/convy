@@ -28,7 +28,7 @@ from convy.env import Env
 from convy.fakes import EchoConversation, FakeAgent, FakeJudge, FakeModel, FakeUser
 from convy.http import JsonEndpoint, Tls
 from convy.model import ModelFailure, Models, OpenAiModel
-from convy.report import Runs
+from convy.runs import Runs
 from convy.scenario import Matching, Outcome, Scenario, Scenarios
 
 SCENARIO = Scenario(

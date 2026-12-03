@@ -31,12 +31,3 @@ changelog:
 # Move the fragments into CHANGELOG.md under the version in pyproject.toml. The Release workflow runs it.
 release-notes:
     uv run towncrier build --yes --version "$(uv version --short)"
-
-# Build the demo's pages from its two runs.
-demo-site:
-    uv run python examples/shop/demo.py site
-
-# Make the demo again: play both builds for real, record the GIF, build the pages.
-[confirm("This replaces the demo's runs and GIF and calls the models in examples/shop/.env. Go on?")]
-demo:
-    uv run python examples/shop/demo.py record

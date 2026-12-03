@@ -20,4 +20,5 @@ An agent can already be running as a service.
 Keeping Inspect would tie those workarounds to its release cycle. Supporting Docker as a second
 way to run agents would also require container setup and a model proxy to count tokens.
 
-convy builds its own report. It provides no sandbox or file attachments for messages.
+convy saves each attempt as data for downstream analysis. It provides no sandbox or file
+attachments for messages.

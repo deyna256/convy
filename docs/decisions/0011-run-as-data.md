@@ -4,16 +4,15 @@
 
 ## Context
 
-The report reads a `Run` with its specification, status, attempts, dialogues and decisions.
-Users also need those observations in pandas, polars, DuckDB and spreadsheets. Without a
-documented counting rule, two users can compute different pass rates from the same run.
+A `Run` holds its specification, status, attempts, dialogues and decisions. Users need those
+observations in pandas, polars, DuckDB and spreadsheets to build their own analysis and reports.
 
 ## Decision
 
 Keep the run folder as the source for reports and exports. Export seven tables, one each for
 runs, scenarios, claims, attempts, decisions, answers and steps. Each row represents one
-observation or definition. Users can calculate statistics from these rows using the
-[report's counting rules](../report.md#tiles).
+observation or definition. Users choose the populations, calculations and presentation.
+[Results](../results.md) documents the fields and their relationships.
 
 This follows [tidy data](https://vita.had.co.nz/papers/tidy-data.pdf) and
 [Kimball's guidance](https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/grain/)
@@ -26,8 +25,7 @@ reader may treat both values as blank.
 
 ## Alternatives and consequences
 
-- Exporting only report totals would discard the observations needed for other analyses.
-  Exporting the page's internal data would tie consumers to the current layout.
+- Exporting only aggregates would discard the observations needed for other analyses.
 - Returning native dataframes would add a runtime dependency. Python callers can pass the
   table records directly to their chosen library.
 - A fixed output directory makes exports easy to locate. Both formats are inexpensive to

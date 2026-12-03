@@ -21,22 +21,11 @@ A judge checks the dialogue against the claims in your scenario.</p>
 
 </div>
 
-<p align="center">
-  <img alt="Historical recording of a shop bot run and its two-build comparison" src="https://raw.githubusercontent.com/deyna256/convy/main/docs/assets/demo.gif" width="800">
-</p>
-
-<p align="center">
-  <a href="https://deyna256.github.io/convy/report.html"><b>See a real report →</b></a>
-  &nbsp;&nbsp;
-  <a href="https://deyna256.github.io/convy/compare.html"><b>See the historical comparison →</b></a>
-</p>
-
-## What convy measures
+## What convy records
 
 A scenario gives the simulated user a task and lists the claims a judge should check.
-Run each scenario several times to see which attempts pass, how long the agent takes to answer,
-and how many tokens and tool calls it reports. Open a failed attempt to read the dialogue
-alongside the judge's decisions.
+Run each scenario several times. convy saves every attempt's dialogue, judge decisions, answer
+times, reported tokens and tool calls for your own analysis.
 
 ## Quick start
 
@@ -55,8 +44,10 @@ run `uv add --editable /path/to/convy` in `my-bench`, using the path to your loc
 Set `GW_BASE_URL` and `GW_API_KEY` in `.env` for your OpenAI-compatible gateway.
 Check the model names in `models.py`, then run `uv run convy run echo` to play the scenarios.
 
-Open `results/index.html` in a browser to see the runs. Each one links to its own
-`results/<agent>/<run>/report.html` with the judge’s decisions and the dialogues.
+Each run is saved under `results/<agent>/<run>/`, with its settings in `run.json` and one
+completed attempt per line in `attempts.jsonl`. Use the
+[Python interface](https://github.com/deyna256/convy/blob/main/docs/python.md) or
+[export tables](https://github.com/deyna256/convy/blob/main/docs/results.md) for your own analysis.
 
 A new project looks like this:
 
@@ -66,7 +57,7 @@ my-bench/
 ├── models.py         # the models that play the user and the judge
 ├── agents/           # one file per agent
 ├── scenarios/        # one YAML file per scenario, in folders if you like
-└── results/          # a folder per run with its report, and the index
+└── results/          # a folder per run with its settings and recorded attempts
 ```
 
 ## Write a scenario
@@ -85,8 +76,8 @@ judge:
   - The final script copies ~/photos to /mnt/backup and runs once a day
 ```
 
-The judge marks each claim as passed or failed and can give a reason. The report shows which claim failed, in which
-attempt, next to the dialogue. More in
+The judge marks each claim as passed or failed and can give a reason. Each attempt saves these
+decisions alongside its dialogue. More in
 [Scenarios](https://github.com/deyna256/convy/blob/main/docs/scenarios.md).
 
 ## Connect your agent
@@ -116,11 +107,8 @@ Keys, streaming, logins, blocking clients and certificates are in
 
 ## Compare two builds
 
-Open `results/index.html` after running both builds. Compare their pass counts, answer times,
-token use and tool calls. Choose a reference to see pass-rate differences for comparable runs,
-or open a scenario from the matrix to read the dialogue that explains a failure.
-
-In CI, identify the baseline and candidate by run ID or unique suffix.
+Use the saved results to compare builds in your own analysis. The CLI also provides a pass-rate
+regression check: identify the baseline and candidate by run ID or unique suffix.
 
 ```sh
 uv run convy compare 7ad8 5e85 --fail-on-regression   # before, then after
@@ -128,12 +116,11 @@ uv run convy compare 7ad8 5e85 --fail-on-regression   # before, then after
 
 With both runs loaded, exit code 3 means the check found evidence of a regression
 or could not compare the runs.
-See [The report](https://github.com/deyna256/convy/blob/main/docs/report.md) and
-[CI exit codes](https://github.com/deyna256/convy/blob/main/docs/runs.md#fail-ci-when-the-pass-rate-regresses).
+See [CI exit codes](https://github.com/deyna256/convy/blob/main/docs/runs.md#fail-ci-when-the-pass-rate-regresses).
 
 ## convy and other tools
 
-convy uses YAML scenarios and writes offline reports. For scenarios written in code, see
+convy uses YAML scenarios and saves results for your own analysis. For scenarios written in code, see
 [LangWatch Scenario](https://github.com/langwatch/scenario). If you already use an evaluation
 framework, see [promptfoo’s simulated user](https://www.promptfoo.dev/docs/providers/simulated-user/)
 or [DeepEval’s conversation simulator](https://deepeval.com/docs/conversation-simulator).
@@ -154,7 +141,6 @@ convy is in alpha. The Python API and the format of runs may change before 1.0. 
 | [The simulated user](https://github.com/deyna256/convy/blob/main/docs/users.md) | the built-in user, scripted users, replay, failures |
 | [The judge](https://github.com/deyna256/convy/blob/main/docs/judge.md) | how sure it is, `--trust`, your own judge |
 | [Runs](https://github.com/deyna256/convy/blob/main/docs/runs.md) | the run folder, stop and resume, exit codes |
-| [The report](https://github.com/deyna256/convy/blob/main/docs/report.md) | runs workspace, scenario details, two-run CLI comparison |
 | [Results as data](https://github.com/deyna256/convy/blob/main/docs/results.md) | a run as tables, convy export, pandas |
 | [Run from Python](https://github.com/deyna256/convy/blob/main/docs/python.md) | the library behind the command |
 | [The shop demo](https://github.com/deyna256/convy/tree/main/examples/shop) | the bot behind the recorded demo |

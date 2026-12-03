@@ -8,7 +8,7 @@ answering the same scenarios.
 - [Historical comparison of builds 1.0 and 1.1](https://deyna256.github.io/convy/compare.html)
 
 The HTML in `results/` opens as saved. These recordings use an older journal format.
-GitHub Pages publishes their existing reports. To see the current report layout, record new runs.
+These are historical artifacts; current convy saves data and does not generate HTML reports.
 
 ## Run it yourself
 
@@ -27,16 +27,6 @@ SHOP_BOT_BUILD=1.0 uv run --project ../.. convy run shop_bot -k 3
 SHOP_BOT_BUILD=1.1 uv run --project ../.. convy run shop_bot -k 3
 ```
 
-Open `results/index.html` to compare the new runs. For a terminal verdict, use
-`uv run --project ../.. convy compare BASELINE CANDIDATE` with the two run IDs printed above.
-
-## Record the demo and GIF
-
-From the repository root, run `just demo`. This needs `uv`,
-[VHS](https://github.com/charmbracelet/vhs#installation), `ttyd`, `ffmpeg`, `ffprobe` and
-`examples/shop/.env`. After confirmation it replaces the demo results, calls the gateway for
-both builds, rebuilds the pages and writes `docs/assets/demo.gif`.
-
-If the demo folder already contains exactly two current-format runs, `just demo-site` rebuilds
-their pages without calling the gateway. If you publish new recordings, update the public links
-above and in the repository README.
+Read the new runs through `Runs` in Python or export their tables with `convy export`. For a
+terminal verdict, use `uv run --project ../.. convy compare BASELINE CANDIDATE` with the two run IDs
+printed above. See [Results as data](../../docs/results.md).

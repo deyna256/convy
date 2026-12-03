@@ -69,7 +69,7 @@ Put it in `models.py`, or in a module `models.py` imports, and set `judge=Classi
   Use `Reason(text)` for a nonempty explanation, or omit the reason.
 - Raise `ModelFailure` if the judge cannot decide. An exception or invalid result (for example,
   a missing decision) leaves the attempt without a verdict. The error text appears in the run's
-  files and report, so keep credentials out of it.
+  files, so keep credentials out of it.
 - Update `name` when a change to your judge could affect its decisions. convy records the name
   and checks it on resume.
 - Test HTTP calls with `httpx2.MockTransport`. For a model-based judge, use

@@ -14,9 +14,8 @@ from msgspec import UNSET, Meta, Struct, UnsetType
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from convy.agent import Agent
-from convy.bench import Files, Limits, RunSpec
+from convy.bench import Files, Limits
 from convy.model import Models
-from convy.report import Index, Report, Runs
 from convy.scenario import Scenarios
 from convy.tables import Tables
 
@@ -197,27 +196,6 @@ class Project(Struct, frozen=True):
     def results(self) -> Path:
         return self.directory / "results"
 
-    def index(self) -> Path:
-        """The index: every run, with a link to its report."""
-        return self.results() / "index.html"
-
-    def report_page(self, spec: RunSpec) -> Path:
-        return self.results() / spec.agent / spec.id / "report.html"
-
-    def report(self) -> tuple[Path, ...]:
-        """Write every run's report and the index; return the runs that could not be read
-        whole, relative to `results()`."""
-        runs = Runs(self.results())
-        read = list(runs)
-        for run in read:
-            self.write(self.report_page(run.spec), Report(run).html())
-        self.write(self.index(), Index(read).html())
-        return runs.broken(read)
-
-    def write(self, path: Path, html: str) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(html, encoding="utf-8")
-
     def export(self, tables: Tables) -> Path:
         """Write every table as CSV and as JSON Lines into `export/`, replacing earlier files.
         CSV gets a byte order mark, so a spreadsheet opened by a double click reads its text as
@@ -228,11 +206,6 @@ class Project(Struct, frozen=True):
             (folder / f"{table.name}.csv").write_text(table.csv(), encoding="utf-8-sig", newline="")
             (folder / f"{table.name}.jsonl").write_text(table.jsonl(), encoding="utf-8", newline="")
         return folder
-
-    def old_journals(self) -> bool:
-        """Whether `results/runs/` holds journals of convy 0.1, which this version does not read.
-        An agent named `runs` has a folder of that name too, so the check looks for the files."""
-        return any(path.name != "attempts.jsonl" for path in self.results().glob("runs/*/*.jsonl"))
 
     def files(self, agent: str) -> Files:
         """The sha256 of the agent's file and `models.py`, to tell whether they changed."""
