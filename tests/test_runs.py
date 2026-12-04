@@ -1,22 +1,19 @@
-"""Saved run data and the command-line regression check."""
+"""Saved run data."""
 
 import json
 import secrets
 from datetime import UTC, datetime
 from pathlib import Path
 
-import msgspec
 import pytest
 
 from convy.agent import Answer, Call, Message, Reported, Thought, Usage
-from convy.bench import CONVY, Finished, Limits, RunJournal, RunSpec
-from convy.comparison import Comparison, Evidence, Tally
+from convy.bench import Finished, RunJournal, RunSpec
 from convy.dialog import Claim, Failed, NoVerdict, Transcript, Turn, Verdict
-from convy.runs import Run, Runs
+from convy.runs import Runs
 from convy.scenario import Outcome, Requirement, Scenario
 
 DAY = datetime(2026, 10, 6, tzinfo=UTC)
-DEFAULT_LIMITS = Limits()
 PASSED = Verdict((Claim(True),))
 FAILED = Verdict((Claim(False),))
 
@@ -24,11 +21,9 @@ FAILED = Verdict((Claim(False),))
 def outcome(
     scenario: str,
     verdict: Verdict | Failed | NoVerdict,
-    text: str = "hello",
-    tokens: int = 10,
     attempt: int = 1,
 ) -> Outcome:
-    turn = Turn(Message("hi"), Answer(text, Usage(tokens, tokens)), 2.0)
+    turn = Turn(Message("hi"), Answer("hello", Usage(10, 10)), 2.0)
     match verdict:
         case NoVerdict():
             stop = "model_failure"
@@ -46,32 +41,26 @@ def journal(
     scenarios: int,
     *outcomes: Outcome,
     started: datetime | None = None,
-    models: tuple[str, str] = ("fake", "fake"),
     id: str = "",
     k: int = 1,
-    asks: str = "Say hi.",
-    claims: tuple[Requirement, ...] = (Requirement("greets"),),
     claim_threshold: float = 1.0,
-    convy: str = CONVY,
-    limits: Limits = DEFAULT_LIMITS,
 ) -> RunJournal:
     """A run of `scenarios` scenarios, `a`, `b`, …, `k` attempts each, holding `outcomes`."""
     started = started or datetime.now(UTC)
-    played = tuple(Scenario(chr(97 + i), 1, asks, claims) for i in range(scenarios))
-    user, judge = models
+    played = tuple(
+        Scenario(chr(97 + i), 1, "Say hi.", (Requirement("greets"),)) for i in range(scenarios)
+    )
     spec = RunSpec(
         id=id or f"{started:%Y-%m-%dT%H-%M-%S}_{secrets.token_hex(2)}",
         agent=agent,
         version=version,
-        user=user,
-        judge=judge,
+        user="fake",
+        judge="fake",
         k=k,
         turn_timeout=600,
         scenarios=played,
         started=started,
         claim_threshold=claim_threshold,
-        convy=convy,
-        limits=limits,
     )
     written = RunJournal(directory, spec)
     written.create()
@@ -186,110 +175,9 @@ def test_a_run_that_is_not_there_or_not_one_is_an_error(tmp_path):
         Runs(tmp_path).run("a3f9")
 
 
-def at(day: int) -> datetime:
-    return DAY.replace(day=day)
-
-
-def both(directory: Path) -> tuple[Run, Run]:
-    """The two runs under `directory`, oldest first."""
-    first, second = sorted(Runs(directory), key=lambda run: run.spec.started)
-    return first, second
-
-
-def test_a_run_rate_and_its_evidence_must_agree_to_fail_ci(tmp_path):
-    def attempts(scenario: str, verdict: Verdict | NoVerdict, count: int) -> list[Outcome]:
-        return [outcome(scenario, verdict, attempt=n) for n in range(1, count + 1)]
-
-    # a to e go from failing to passing; f, played k times, loses half its passes
-    k = 20
-    journal(tmp_path, "bot", "1", 6, *[outcome(s, FAILED) for s in "abcde"],
-            *attempts("f", PASSED, k), k=k, started=at(4))  # fmt: skip
-    journal(tmp_path, "bot", "1", 6, *[outcome(s, PASSED) for s in "abcde"],
-            *attempts("f", PASSED, 10), *attempts("f", FAILED, k)[10:], k=k,
-            started=at(5))  # fmt: skip
-    # a falls from 20/20 to 12/20; b fails 20 times, then gets no verdict, so it leaves the rate
-    journal(tmp_path, "mixed", "1", 2, *attempts("a", PASSED, k), *attempts("b", FAILED, k),
-            k=k, started=at(4))  # fmt: skip
-    journal(tmp_path, "mixed", "1", 2, *attempts("a", PASSED, 12), *attempts("a", FAILED, k)[12:],
-            *attempts("b", NoVerdict("down"), k), k=k, started=at(5))  # fmt: skip
-    runs = [
-        msgspec.structs.replace(run, status=Finished(at(6)))
-        for run in sorted(Runs(tmp_path), key=lambda run: (run.spec.agent, run.spec.started))
-    ]
-    assert Comparison(runs[0], runs[1]).check() == (
-        "pass rate 80% → 60%: may be chance\nlower pass rate: f",
-        False,
-    )
-    assert Comparison(runs[2], runs[3]).check() == (
-        "pass rate 50% → 60%: may be chance\nlower pass rate: a",
-        False,
-    )
-
-
-def evidence(*scenarios: tuple[tuple[int, int], tuple[int, int]]) -> Evidence:
-    """Evidence from ((held, judged) before, (held, judged) after), one pair per scenario."""
-    return Evidence(tuple((Tally(*before), Tally(*after)) for before, after in scenarios))
-
-
-@pytest.mark.parametrize(
-    ("scenarios", "chance"),
-    [
-        ([((0, 1), (1, 1))] * 3, 0.25),  # three from fail to pass, one attempt each: 1 in 4
-        ([((3, 3), (0, 3))], 0.1),  # 3/3 to 0/3: 1 in 20 each way
-        ([((2, 3), (2, 3))], 1.0),  # no change
-        ([], 1.0),  # nothing in common
-        ([((0, 19), (1, 1))], 0.05),  # unequal attempts between the runs: 1 in 20
-        ([((0, 1), (1, 3)), ((0, 1), (2, 4))], 1.0),  # floats that should be equal count as equal
-    ],
-)
-def test_evidence_counts_the_chance_of_a_change_by_hand(scenarios: list, chance: float):
-    assert evidence(*scenarios).chance() == pytest.approx(chance)
-
-
-@pytest.mark.parametrize(
-    ("scenarios", "shows"),
-    [
-        ([((0, 19), (1, 1))], None),  # exactly 5%: not below it
-        ([((0, 1), (1, 1))] * 6, "better"),  # the same change over six: 1 in 32
-        ([((10, 40), (8, 10))], "better"),  # fewer attempts after, more of them passed
-        ([((20, 20), (10, 20))] + [((20, 20), (20, 20))] * 5, "worse"),  # many attempts
-        ([((1, 1), (0, 1))] + [((1, 1), (1, 1))] * 5, None),  # the same fall, one attempt
-    ],
-)
-def test_evidence_shows_a_change_only_when_the_attempts_support_it(scenarios: list, shows):
-    assert evidence(*scenarios).shows() == shows
-
-
-def test_changing_only_a_required_flag_changes_the_scenario_for_comparison(tmp_path):
-    journal(tmp_path, "bot", "1", 1, outcome("a", PASSED), started=at(5))
-    journal(
-        tmp_path,
-        "bot",
-        "1",
-        1,
-        outcome("a", PASSED),
-        started=at(6),
-        claims=(Requirement("greets", True),),
-    )
-    before, after = (msgspec.structs.replace(r, status=Finished(at(7))) for r in both(tmp_path))
-    assert Comparison(before, after).check() == ("no scenario can be compared", True)
-
-
-def test_threshold_changes_preserve_precision_that_can_change_acceptance(tmp_path):
-    verdict = Verdict((Claim(True), Claim(True), Claim(False)))
-    for hour, value in ((5, 0.6666666), (6, 0.6666667)):
-        journal(
-            tmp_path,
-            "bot",
-            "1",
-            1,
-            outcome("a", verdict),
-            started=at(hour),
-            claims=tuple(Requirement(str(i)) for i in range(3)),
-            claim_threshold=value,
-        )
-    assert [run.spec.claim_threshold for run in both(tmp_path)] == [0.6666666, 0.6666667]
-    assert Comparison(*both(tmp_path)).check() == (
-        "Quality not compared: different claim threshold.",
-        True,
-    )
+def test_runs_preserve_claim_threshold_precision(tmp_path):
+    thresholds = (0.6666666, 0.6666667)
+    for day, threshold in enumerate(thresholds, 5):
+        journal(tmp_path, "bot", "1", 1, started=DAY.replace(day=day), claim_threshold=threshold)
+    runs = sorted(Runs(tmp_path), key=lambda run: run.spec.started)
+    assert tuple(run.spec.claim_threshold for run in runs) == thresholds

@@ -37,7 +37,7 @@ The judge returns one decision per claim. convy applies the run settings to thos
 2. Claim completion is the number that hold divided by **all** claims, including required ones.
    Each claim counts equally.
 3. The attempt passes when every required claim holds and completion is at least the run's
-   `--claim-threshold` (1, or 100%, by default). The comparison uses the unrounded fraction.
+   `--claim-threshold` (1, or 100%, by default). The threshold check uses the unrounded fraction.
 
 With ten claims and `--claim-threshold 0.8`, eight passes are enough if all required claims
 pass. Even nine passes are insufficient if the failed claim was required. At a threshold of

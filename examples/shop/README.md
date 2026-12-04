@@ -27,6 +27,5 @@ SHOP_BOT_BUILD=1.0 uv run --project ../.. convy run shop_bot -k 3
 SHOP_BOT_BUILD=1.1 uv run --project ../.. convy run shop_bot -k 3
 ```
 
-Read the new runs through `Runs` in Python or export their tables with `convy export`. For a
-terminal verdict, use `uv run --project ../.. convy compare BASELINE CANDIDATE` with the two run IDs
-printed above. See [Results as data](../../docs/results.md).
+Read the new runs through `Runs` in Python or export their tables with `convy export` to compare
+the builds in your own analysis. See [Results as data](../../docs/results.md).

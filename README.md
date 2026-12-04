@@ -8,7 +8,7 @@
 <h3>Catch agent regressions. Test on your terms.</h3>
 
 <p>You choose how users talk to your agent and how success is checked.<br>
-convy runs the conversations, records every attempt and helps you compare builds.</p>
+convy runs the conversations and records every attempt, ready for your own analysis.</p>
 
 [![PyPI](https://img.shields.io/pypi/v/convy)](https://pypi.org/project/convy/)
 [![Python](https://img.shields.io/pypi/pyversions/convy)](https://pypi.org/project/convy/)
@@ -111,18 +111,11 @@ uv run convy run support_bot -k 3      # every scenario, three attempts each
 Keys, streaming, logins, blocking clients and certificates are in
 [Connect an agent](https://github.com/deyna256/convy/blob/main/docs/agents.md).
 
-## Compare two builds
+## Analyze results your way
 
-Use the saved results to compare builds in your own analysis. The CLI also provides a pass-rate
-regression check: identify the baseline and candidate by run ID or unique suffix.
-
-```sh
-uv run convy compare 7ad8 5e85 --fail-on-regression   # before, then after
-```
-
-With both runs loaded, exit code 3 means the check found evidence of a regression
-or could not compare the runs.
-See [CI exit codes](https://github.com/deyna256/convy/blob/main/docs/runs.md#fail-ci-when-the-pass-rate-regresses).
+Read saved runs from Python or export their observations as related tables, CSV and JSON Lines.
+Choose how to compare builds, calculate metrics and present results.
+See [Results as data](https://github.com/deyna256/convy/blob/main/docs/results.md).
 
 ## convy and other tools
 

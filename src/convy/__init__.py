@@ -27,7 +27,6 @@ from convy.bench import (
     RunSpec,
 )
 from convy.busy import Busy, Patience, Places
-from convy.comparison import Comparison
 from convy.dialog import (
     ChatJudge,
     Claim,
@@ -72,7 +71,6 @@ __all__ = [
     "ChatJudge",
     "Claim",
     "ClaimRow",
-    "Comparison",
     "Conversation",
     "DecisionRow",
     "Env",

@@ -21,8 +21,7 @@ The default threshold is 1.0.
 these observations in their own analysis.
 
 The run saves the scenario's required flags and the run's threshold for resume. Changing a
-required flag changes the scenario snapshot. Different scoring settings prevent a quality
-comparison. Resource measurements remain available.
+required flag changes the scenario snapshot.
 
 ## Alternatives and consequences
 

@@ -193,8 +193,7 @@ class Judge(Protocol):
     @property
     def name(self) -> str:
         """The judge's name, written to the run instead of the judge itself. A judge whose verdicts
-        a setting changes should change its `name` with it, so `convy resume` and `convy compare`
-        see it."""
+        a setting changes should change its `name` with it, so `convy resume` sees it."""
         ...
 
     async def decide(self, transcript: Transcript, claims: tuple[str, ...]) -> tuple[Claim, ...]:

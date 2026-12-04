@@ -66,8 +66,6 @@ for run in Runs(results):
 The run's `spec` holds its scenario definitions and settings. Each outcome holds the dialogue,
 raw judge decisions and stop reason. Use these records to build your own analysis or report.
 For flat tables, CSV and JSON Lines, see [Results as data](results.md).
-The existing CLI regression check is also available as `Comparison(before, after).check()`;
-it returns the summary text and a boolean that is true when the check fails.
 
 Replace `Echo()` with your agent and the fakes with your [user](users.md) and [judge](judge.md).
 Use `Bench(..., patience=Patience(seconds=300))` to change the default 120-second retry budget

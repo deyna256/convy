@@ -31,7 +31,7 @@ def test_running_from_python_is_public_api():
     names = {"Bench", "Scenario", "Scenarios", "Matching", "Outcome", "Verdict", "NoVerdict"}
     names |= {"Claim", "Failed", "Transcript", "Turn", "Journal", "RunJournal", "RunSpec"}
     names |= {"Files", "Running", "Finished", "Interrupted", "Run", "Runs"}
-    names |= {"Comparison", "Requirement", "Score"}
+    names |= {"Requirement", "Score"}
     names |= {"Judge", "ChatJudge", "User", "SimulatedUser", "UserFinished"}
     names |= {"Thought", "Call", "Reported", "NotReported"}
     names |= {"Reason", "NoReason"}
@@ -42,3 +42,4 @@ def test_running_from_python_is_public_api():
     assert all(hasattr(convy, name) for name in convy.__all__)
     assert not hasattr(convy, "Report")
     assert not hasattr(convy, "Index")
+    assert not hasattr(convy, "Comparison")

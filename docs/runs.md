@@ -117,7 +117,7 @@ Delete its folder.
 | 0 | The command succeeded. A failed claim alone does not change the exit code. |
 | 1 | An attempt had an agent error, a persistently busy agent, or a model failure. For resume, only attempts played by that command count. This code takes precedence over 3. |
 | 2 | Invalid arguments, configuration, or run selection. Examples include a locked run, an ambiguous ID, or an export that cannot be written. |
-| 3 | A CI check failed. For `--fail-under`, a run scored below the threshold or had no counted attempts. For `--fail-on-regression`, see below. |
+| 3 | The `--fail-under` check failed: a run scored below the threshold or had no counted attempts. |
 | 130 | Ctrl+C interrupted the run. Resume it to play the remaining attempts. |
 
 In CI, fail the build when the pass rate is below 90%:
@@ -128,26 +128,6 @@ uv run convy run support_bot --fail-under 0.9
 
 convy prints each agent's pass rate and the threshold, for example
 `support_bot: pass rate 449 of 500 (89.8%), below 90%`.
-
-## Fail CI when the pass rate regresses
-
-Compare a baseline run with the new build:
-
-```sh
-uv run convy compare <before> <after> --fail-on-regression
-```
-
-The command prints a verdict and lists any comparable scenarios whose pass rate fell. It exits
-with 3 for a statistically supported regression, or if either run is unfinished, the scoring
-settings differ, or no unchanged scenario has counted attempts in both runs. Without the flag,
-`convy compare` prints the same verdict and exits with 0 for two readable, uniquely identified
-runs.
-
-The check uses unchanged scenarios with counted attempts in both runs. Agent failures count as
-failed attempts; attempts without a verdict are excluded. A regression requires a lower overall
-pass rate and evidence of a decline in an exact two-sided test at the 5% level. Small samples
-often give an inconclusive result. The command requires finished runs with matching claim thresholds.
-Use enough attempts and the same models and settings for a meaningful baseline.
 
 ## Build your own report
 

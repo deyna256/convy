@@ -1,4 +1,4 @@
-"""The `convy` command: `init`, `run`, `resume`, `compare` and `export`. It prints and
+"""The `convy` command: `init`, `run`, `resume` and `export`. It prints and
 picks the exit code."""
 
 import asyncio
@@ -30,7 +30,6 @@ from convy.bench import (
     RunJournal,
     RunSpec,
 )
-from convy.comparison import Comparison, Tallies
 from convy.dialog import ChatJudge, Failed, NoVerdict, Verdict
 from convy.fakes import FakeModel, FakeUser, MemoryJournal
 from convy.model import Models
@@ -189,9 +188,16 @@ class RunCommand(BaseModel):
     def below(self, bar: float, journal: RunJournal) -> bool:
         """Whether the run's pass rate is below the bar, saying so; no judged attempt is below."""
         run = Runs(journal.directory).read(journal.folder())
-        tallies = Tallies(run).scenarios().values()
-        passed = sum(t.held for t in tallies)
-        judged = sum(t.judged for t in tallies)
+        scenarios = {s.id: s for s in run.spec.scenarios}
+        passed, judged = 0, 0
+        for outcome in run.outcomes:
+            match outcome.verdict:
+                case Verdict() as verdict:
+                    scenario = scenarios[outcome.scenario]
+                    passed += scenario.score(verdict, threshold=run.spec.claim_threshold).passed
+                    judged += 1
+                case Failed():
+                    judged += 1
         rate = passed / judged if judged else None
         low = rate is None or rate < bar
         seen = (
@@ -301,26 +307,6 @@ class ResumeCommand(BaseModel):
         raise SystemExit(int(any(outcome.failed() for outcome in outcomes)))
 
 
-class CompareCommand(BaseModel):
-    before: CliPositionalArg[str] = Field(description="the run to compare with: id or random part")
-    after: CliPositionalArg[str] = Field(description="the run that may have changed")
-    fail_on_regression: bool = Field(
-        False, description="exit with 3 when the pass rate got worse and the change is not chance"
-    )
-
-    def cli_cmd(self) -> None:
-        runs = Runs(Project(Path()).results())
-        try:
-            before, after = runs.run(self.before), runs.run(self.after)
-        except ValueError as error:  # no such run, or several
-            print(f"error: {error}", file=sys.stderr)
-            raise SystemExit(2) from None
-        summary, failed = Comparison(before, after).check()
-        print(summary)
-        if self.fail_on_regression:
-            raise SystemExit(3 if failed else 0)
-
-
 class ExportCommand(BaseModel):
     targets: CliPositionalArg[list[str]] = Field(
         default=[], description="runs, by id or random part, or folders inside results/"
@@ -392,9 +378,6 @@ class Convy(BaseSettings):
     run: CliSubCommand[RunCommand] = Field(description="play scenarios against agents")
     resume: CliSubCommand[ResumeCommand] = Field(
         description="play the rest of a run that was stopped, as it started"
-    )
-    compare: CliSubCommand[CompareCommand] = Field(
-        description="compare the pass rates of two runs: before, then after"
     )
     export: CliSubCommand[ExportCommand] = Field(
         description="write runs as tables to results/export/: CSV and JSON Lines"

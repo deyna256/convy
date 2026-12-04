@@ -13,7 +13,7 @@ convy run → RunJournal.play → Bench.run → Scenario.outcome
 ```
 
 Each run has a folder under `results/<agent>/<run>/`. The journal writes the configuration and
-status to `run.json` and appends each completed attempt to `attempts.jsonl`. Reading, comparison
+status to `run.json` and appends each completed attempt to `attempts.jsonl`. Reading
 and export work offline from those files.
 
 ## Code map
@@ -31,7 +31,6 @@ and the `convy.fakes` module. See [Run from Python](docs/python.md) for a workin
 | `scenario.py` | Load YAML scenarios, play one attempt and score its claims. |
 | `bench.py`, `busy.py` | Schedule attempts, limit and retry requests, and record the run. |
 | `runs.py` | Read saved specifications, statuses and outcomes from journals. |
-| `comparison.py` | Check pass-rate regressions for the existing CLI and Python interface. |
 | `tables.py` | Export runs as seven related tables, in memory, CSV or JSON Lines. |
 | `fakes.py` | Provide working agents, models, judges and a journal for tests and examples. |
 
@@ -84,7 +83,7 @@ format and export columns are public contracts. Users choose how to analyze and 
 [Run format](docs/decisions/0005-runs.md) · [Export columns](docs/results.md)
 
 `Scenario.score` applies the required-claim rule and claim threshold for CLI progress, the
-pass-rate threshold and the existing regression check. Journals and exports keep the judge's
+pass-rate threshold. Journals and exports keep the judge's
 original decisions. [Scoring rules](docs/scenarios.md#passing-an-attempt)
 
 ## Concurrency and retries

@@ -51,26 +51,6 @@ def convy(*argv: str) -> int:
     return 0
 
 
-def comparison_runs(
-    project: Path,
-    old_models: str,
-    new_models: str,
-    k: int = 10,
-    scenario_id: str = "clarify-backup",
-    options: tuple[str, ...] = (),
-) -> tuple[str, ...]:
-    for i, models in enumerate((old_models, new_models)):
-        (project / "models.py").write_text(models)
-        selected, extra = "clarify-backup", ()
-        if i == 1:
-            scenario = project / "scenarios" / "clarify-backup.yaml"
-            scenario.write_text(scenario.read_text().replace("clarify-backup", scenario_id))
-            selected, extra = scenario_id, options
-        with time_machine.travel(f"2026-10-13 10:00:0{i}+00:00", tick=False):
-            assert convy("run", "echo", "--scenarios", selected, "-k", str(k), *extra) == 0
-    return tuple(folder.name.rpartition("_")[2] for folder in runs(project, "echo"))
-
-
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     main(["init", str(tmp_path)])
@@ -88,8 +68,9 @@ def test_init_creates_the_template_and_keeps_existing_files(tmp_path: Path, caps
     assert "nothing to create" in capsys.readouterr().out
 
 
-def test_the_removed_report_command_is_rejected(project: Path, capsys):
-    assert convy("report") == 2
+@pytest.mark.parametrize("command", ["report", "compare"])
+def test_removed_commands_are_rejected(project: Path, capsys, command):
+    assert convy(command) == 2
     assert "invalid choice" in capsys.readouterr().err
     assert not (project / "results").exists()
 
@@ -420,21 +401,6 @@ def test_an_unknown_run_is_not_resumed(project: Path, capsys):
     assert capsys.readouterr().err.startswith("error: no run 'nope' in ")
 
 
-def test_compare_prints_the_two_runs_pass_rates(project: Path, capsys):
-    (project / "models.py").write_text(FAKE_MODELS)
-    assert convy("run", "echo", "echo", "--scenarios", "clarify-*") == 0
-    before, after = (folder.name.rpartition("_")[2] for folder in runs(project, "echo"))
-    capsys.readouterr()
-    main(["compare", before, after])
-    assert capsys.readouterr().out == "pass rate 100% → 100%: same\n"
-    assert not (project / "results" / "compare").exists()
-
-
-def test_compare_names_a_run_it_cannot_find(project: Path, capsys):
-    assert convy("compare", "nope", "nada") == 2
-    assert capsys.readouterr().err.startswith("error: no run 'nope' in ")
-
-
 PARTIAL_MODELS = """
 from convy import Claim, Models, Reason, UserFinished
 from convy.fakes import FakeJudge, FakeUser
@@ -664,79 +630,12 @@ def test_a_wrong_bar_runs_nothing(project: Path, capsys, argv: tuple[str, ...], 
     assert not (project / "results" / "echo").exists()
 
 
-@pytest.mark.parametrize(
-    ("old_models", "new_models", "code", "expected"),
-    [
-        (FAKE_MODELS, FAILING_MODELS, 3, "pass rate 100% → 0%: worse"),
-        (FAILING_MODELS, FAKE_MODELS, 0, "pass rate 0% → 100%: better"),
-        (FAKE_MODELS, FAKE_MODELS, 0, "pass rate 100% → 100%: same"),
-    ],
-    ids=["worse", "better", "same"],
-)
-def test_compare_can_fail_ci_on_a_regression(
-    project: Path, capsys, old_models: str, new_models: str, code: int, expected: str
-):
-    before, after = comparison_runs(project, old_models, new_models)
-    capsys.readouterr()
-    assert convy("compare", before, after, "--fail-on-regression") == code
-    out = capsys.readouterr().out
-    assert expected in out
-    assert not (project / "results" / "compare").exists()
-
-
-def test_compare_still_succeeds_on_regression_without_the_flag(project: Path):
-    before, after = comparison_runs(project, FAKE_MODELS, FAILING_MODELS)
-    assert convy("compare", before, after) == 0
-
-
-def test_compare_lists_a_noisy_drop_without_failing_ci(project: Path, capsys):
-    before, after = comparison_runs(project, FAKE_MODELS, FAILING_MODELS, k=1)
-    capsys.readouterr()
-    assert convy("compare", before, after, "--fail-on-regression") == 0
-    out = capsys.readouterr().out
-    assert "pass rate 100% → 0%: may be chance" in out
-    assert "lower pass rate: clarify-backup" in out
-    assert "regressed" not in out
-
-
-@pytest.mark.parametrize(
-    ("new_models", "scenario_id", "options"),
-    [
-        (FAILING_MODELS, "changed-backup", ()),
-        (FAKE_MODELS, "clarify-backup", ("--claim-threshold", "0.5")),
-    ],
-)
-def test_compare_refuses_a_ci_verdict_when_nothing_can_be_compared(
-    project: Path, capsys, new_models: str, scenario_id: str, options: tuple[str, ...]
-):
-    before, after = comparison_runs(
-        project, FAKE_MODELS, new_models, scenario_id=scenario_id, options=options
-    )
-    capsys.readouterr()
-    assert convy("compare", before, after, "--fail-on-regression") == 3
-    captured = capsys.readouterr()
-    reason = "different claim threshold" if options else "no scenario can be compared"
-    assert reason in captured.out
-    assert captured.err == ""
-
-
-@pytest.mark.parametrize("status", ["running", "interrupted"])
-@pytest.mark.parametrize("run_index", [0, 1], ids=["before", "after"])
-def test_compare_refuses_unfinished_runs(project: Path, capsys, status: str, run_index: int):
-    before, after = comparison_runs(project, FAKE_MODELS, FAKE_MODELS)
-    path = runs(project, "echo")[run_index] / "run.json"
-    data = json.loads(path.read_text())
-    data["status"]["type"] = status
-    path.write_text(json.dumps(data))
-    capsys.readouterr()
-    assert convy("compare", before, after, "--fail-on-regression") == 3
-    assert "both runs must be finished" in capsys.readouterr().out
-    assert convy("compare", before, after) == 0
-
-
 def two_runs(project: Path) -> tuple[str, str]:
     """Two runs of echo: their ids, oldest first."""
-    comparison_runs(project, FAKE_MODELS, FAKE_MODELS, k=1)
+    (project / "models.py").write_text(FAKE_MODELS)
+    for i in range(2):
+        with time_machine.travel(f"2026-10-13 10:00:0{i}+00:00", tick=False):
+            assert convy("run", "echo", "--scenarios", "clarify-*") == 0
     first, second = (folder.name for folder in runs(project, "echo"))
     return first, second
 
@@ -794,14 +693,14 @@ def test_a_folder_outside_results_does_not_hide_a_run_of_its_name(project: Path)
         ((), "error: name the runs or a folder to export\n"),
         (("nope",), "error: no run 'nope' in results\n"),
         (("scenarios",), "error: scenarios is not inside results\n"),
-        (("results/compare",), "error: no runs in results/compare\n"),
+        (("results/empty",), "error: no runs in results/empty\n"),
     ],
     ids=["nothing", "unknown run", "folder outside results", "folder without runs"],
 )
 def test_export_refuses_what_it_cannot_export_and_writes_nothing(
     project: Path, capsys, argv, error
 ):
-    (project / "results" / "compare").mkdir(parents=True)
+    (project / "results" / "empty").mkdir(parents=True)
     assert convy("export", *argv) == 2
     assert capsys.readouterr().err == error
     assert not (project / "results" / "export").exists()
