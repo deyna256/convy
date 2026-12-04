@@ -14,7 +14,7 @@ from msgspec import UNSET, Meta, Struct, UnsetType
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from convy.agent import Agent
-from convy.bench import Files, Limits
+from convy.bench import AgentMode, AgentSpec, Limits
 from convy.model import Participants
 from convy.scenario import Scenarios
 from convy.tables import Tables
@@ -48,18 +48,25 @@ class Settings(Struct, frozen=True, forbid_unknown_fields=True):
     judge_per_minute: PerMinute = 0
     agents: dict[str, AgentSettings] = {}
 
-    def limits(self, agent: str) -> Limits:
-        """The limits a run of the agent plays with: its own, else the project's. Agents are
-        matched in lower case, since the environment gives their names so; of two names alike, the
-        later wins, and the environment's come after the file's."""
-        own = {name.lower(): found for name, found in self.agents.items()}.get(
-            agent.lower(), AgentSettings()
+    agent_mode: AgentMode = "sequential"
+
+    def agent_spec(self, name: str, version: str = "", fingerprint: str = "") -> AgentSpec:
+        """Resolve one agent's overrides once, with environment names matched case-insensitively."""
+        own = {key.lower(): found for key, found in self.agents.items()}.get(
+            name.lower(), AgentSettings()
         )
+        return AgentSpec(
+            name,
+            version,
+            fingerprint,
+            self.agent_parallel if own.parallel is UNSET else own.parallel,
+            self.agent_per_minute if own.per_minute is UNSET else own.per_minute,
+        )
+
+    def limits(self) -> Limits:
         return Limits(
-            agent=self.agent_parallel if own.parallel is UNSET else own.parallel,
             user=self.user_parallel,
             judge=self.judge_parallel,
-            agent_per_minute=self.agent_per_minute if own.per_minute is UNSET else own.per_minute,
             user_per_minute=self.user_per_minute,
             judge_per_minute=self.judge_per_minute,
         )
@@ -96,6 +103,7 @@ class Variables(BaseSettings):
     agent_per_minute: float
     user_per_minute: float
     judge_per_minute: float
+    agent_mode: AgentMode
     agents: dict[str, dict[str, int | float]]
 
     @classmethod
@@ -146,9 +154,6 @@ class Project(Struct, frozen=True):
                 "with a `name` and a `decide` method"
             )
         return found
-
-    def limits(self, agent: str) -> Limits:
-        return self.settings().limits(agent)
 
     def settings(self) -> Settings:
         """`[tool.convy]` of the project's `pyproject.toml`, then `.env`, then the environment,
@@ -206,13 +211,6 @@ class Project(Struct, frozen=True):
             (folder / f"{table.name}.csv").write_text(table.csv(), encoding="utf-8-sig", newline="")
             (folder / f"{table.name}.jsonl").write_text(table.jsonl(), encoding="utf-8", newline="")
         return folder
-
-    def files(self, agent: str) -> Files:
-        """The sha256 of the agent's file and `models.py`, to tell whether they changed."""
-        return Files(
-            agent=self.fingerprint(self.agent_file(agent)),
-            models=self.fingerprint(self.directory / "models.py"),
-        )
 
     def fingerprint(self, path: Path) -> str:
         return hashlib.sha256(path.read_bytes()).hexdigest()

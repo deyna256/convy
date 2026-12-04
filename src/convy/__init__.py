@@ -14,12 +14,13 @@ from convy.agent import (
     Usage,
 )
 from convy.bench import (
+    AgentSpec,
     Bench,
-    Files,
     Finished,
     Interrupted,
     Journal,
     Limits,
+    Round,
     RunInUse,
     RunJournal,
     Running,
@@ -47,6 +48,7 @@ from convy.model import ChatCompletionsModel, Model, ModelFailure, Participants
 from convy.runs import Run, Runs
 from convy.scenario import Outcome, Requirement, Scenario, Scenarios, Score
 from convy.tables import (
+    AgentRow,
     AnswerRow,
     AttemptRow,
     ClaimRow,
@@ -61,6 +63,8 @@ from convy.tables import (
 __all__ = [
     "Agent",
     "AgentFailure",
+    "AgentRow",
+    "AgentSpec",
     "Answer",
     "AnswerRow",
     "AttemptRow",
@@ -74,7 +78,6 @@ __all__ = [
     "DecisionRow",
     "Env",
     "Failed",
-    "Files",
     "Finished",
     "HttpFailure",
     "Interrupted",
@@ -98,6 +101,7 @@ __all__ = [
     "Places",
     "Reason",
     "Requirement",
+    "Round",
     "Run",
     "RunInUse",
     "RunJournal",

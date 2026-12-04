@@ -1,16 +1,22 @@
 # Runs
 
-A run tests one agent on a set of scenarios, with `k` attempts per scenario. If you name several
-agents in one command, each gets its own run folder.
+A run tests one or several agents on an ordered set of scenarios, with `k` attempts per
+agent and scenario. Each scenario is one round: every agent finishes all its attempts,
+including judging and recording results or errors, before the next scenario starts.
+
+```sh
+uv run convy run support_bot candidate_bot -k 3
+```
+
+This creates one journal and one resume operation for both agents:
 
 ```text
 results/
-├── export/                             # convy export: every table as CSV and JSON Lines
-└── support_bot/
-    └── 2026-10-07T14-02-11_a3f9/       # a run: when it started, and a random part
-        ├── run.json                    # what it played and with what, and whether it finished
-        ├── run.lock                    # held by the process that plays the run
-        └── attempts.jsonl              # a line per attempt
+├── export/                          # convy export: CSV and JSON Lines
+└── 2026-10-07T14-02-11_a3f9/         # one run
+    ├── run.json                     # saved plan, initial settings and status
+    ├── run.lock                     # held by the process playing the run
+    └── attempts.jsonl               # one line per completed attempt, with its agent name
 ```
 
 convy writes each completed attempt to `attempts.jsonl`. The scenario definitions, user and judge names,
@@ -19,7 +25,7 @@ agent and convy versions, limits, scoring settings, and hashes of `agents/<agent
 
 ## Run format compatibility
 
-The current run format is 11. Older standalone HTML reports still open. To resume or
+The current run format is 12. Older standalone HTML reports still open. To resume or
 export an older run, use a convy version that supports its format. To start fresh with this
 version, remove `trust` from run settings and return judge decisions as `Claim(passed, reason)`.
 `Confidence`, `NoConfidence` and `Claim.confidence` are no longer supported.
@@ -30,6 +36,12 @@ Format 11 stores `Call.sent` and `Call.received` directly as strings or `NotRepo
 Replace `Reported(text)` with `text` in agent adapters. An empty string remains a reported
 value; `NotReported()` means the agent supplied no value. Format 10 journals are not read or
 resumed by this version; use the version that wrote them.
+
+Format 12 saves all agents in `spec.agents`, with their versions, fingerprints and resolved
+limits. `spec.models_file` holds the shared models.py hash. `Outcome.agent` identifies the
+agent for each attempt. `Files`, `RunSpec.agent`, `RunSpec.version`, `RunSpec.files` and the
+two-part attempt keys have been removed. See the [Python example](python.md) for the new
+Bench interface. Format 11 journals are rejected; use the version that wrote them.
 
 ## Python names and project configuration
 
@@ -47,7 +59,7 @@ Python callers can filter their scenario collection directly.
 Ctrl+C stops a run. convy says how to go on:
 
 ```text
-support_bot: run 2026-10-07T14-02-11_a3f9, 10 scenarios, 3 attempts each
+run 2026-10-07T14-02-11_a3f9: support_bot, 10 scenarios, 3 attempts each
 ^C
 interrupted: 12 of 30 attempts recorded
 resume with: convy resume a3f9
@@ -55,10 +67,12 @@ resume with: convy resume a3f9
 
 `convy resume` accepts the full run ID or its unique random suffix. It uses the saved
 scenarios, attempt count, timeout, and scoring settings. It skips recorded attempts, including
-errors, and starts any missing attempts from the beginning.
+errors, and starts any missing attempts from the beginning. It finishes the earliest incomplete
+round before moving to later scenarios. The saved agent set and scenario order stay fixed.
 
-Resume checks the installed convy version and the two file hashes before loading project code.
-It also checks the agent version and user and judge names. If any differ, use the original versions or
+Resume checks the installed convy version, every agent file hash and the shared models.py hash
+before loading any project code. It then checks every agent version and the user and judge names.
+If any differ, use the original versions or
 start a new run. Changes in imported modules such as `gateway.py` and changes to remote services
 can go undetected.
 
@@ -68,7 +82,15 @@ Syncing a results folder between machines does not share the lock.
 
 ## How much runs at once
 
-Each participant has a separate concurrency limit, with a default of 4.
+Agents run sequentially within each scenario by default. Choose concurrent execution in
+`pyproject.toml` with `agent_mode = "concurrent"` under `[tool.convy]`, or set
+`CONVY_AGENT_MODE=concurrent`. Both modes wait for the whole round. In sequential mode all
+`k` attempts of one agent finish before the next agent starts; attempts of that agent may
+still overlap within its own limit.
+
+Each participant has a separate concurrency limit, with a default of 4. The user and judge
+limits apply across all agents. Limiters survive scenario changes; a new round does not reset
+request spacing or adaptive concurrency.
 
 - **Agent** — open conversations. Each conversation holds a place until it closes.
 - **Simulated user** — requests for the next message.
@@ -79,6 +101,7 @@ Set the limits in the project's `pyproject.toml`.
 
 ```toml
 [tool.convy]
+agent_mode = "sequential" # or "concurrent", within each scenario
 agent_parallel = 4     # conversations at once with each agent
 user_parallel = 8      # messages of the simulated user at once
 judge_parallel = 2     # decisions of the judge at once
@@ -119,7 +142,8 @@ CONVY_AGENTS__SUPPORT_BOT__PER_MINUTE=27 uv run convy run support_bot
 ```
 
 Time spent waiting for a place or for the next request slot is excluded from answer times and
-the agent's turn timeout. Resume uses the project's current limits. If the agent limits change,
+the agent's turn timeout. Resume uses the project's current limits and execution mode.
+If these change,
 convy warns that the run combines timings measured under different loads.
 
 ## Forget a run

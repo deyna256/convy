@@ -7,8 +7,7 @@ from typing import Literal
 import msgspec
 from msgspec import Struct
 
-from convy.bench import Pair, RunFile, RunSpec, Status
-from convy.dialog import Failed, NoVerdict, Verdict
+from convy.bench import AttemptKey, RunFile, RunSpec, Status
 from convy.scenario import Outcome
 
 UNREADABLE = (msgspec.DecodeError, OSError)  # ValidationError is a DecodeError
@@ -20,8 +19,8 @@ class RunFormat(Struct, frozen=True):
     format: int
 
     def __post_init__(self) -> None:
-        if self.format != 11:
-            raise ValueError(f"unsupported run format {self.format}; expected 11; start a new run")
+        if self.format != 12:
+            raise ValueError(f"unsupported run format {self.format}; expected 12; start a new run")
 
 
 class Run(Struct, frozen=True):
@@ -34,16 +33,16 @@ class Run(Struct, frozen=True):
     status: Status
     outcomes: tuple[Outcome, ...]
     unreadable: int = 0
-    format: Literal[11] = 11
+    format: Literal[12] = 12
 
-    def done(self) -> frozenset[Pair]:
+    def done(self) -> frozenset[AttemptKey]:
         """The attempts the run has recorded."""
-        return frozenset((outcome.scenario, outcome.attempt) for outcome in self.outcomes)
+        return frozenset(outcome.key() for outcome in self.outcomes)
 
 
 class Runs(Struct, frozen=True):
-    """Every run under a results directory, `<agent>/<id>/`. Iterating skips a run whose
-    `run.json` cannot be read and the attempt lines that cannot; `broken` lists the runs with
+    """Runs under `<id>/`, discovering old `<agent>/<id>/` folders for diagnostics too.
+    Iteration skips unreadable headers and attempt lines; `broken` lists the runs with
     either. Paths in both are relative to the directory."""
 
     directory: Path
@@ -79,7 +78,13 @@ class Runs(Struct, frozen=True):
         return found[0]
 
     def folders(self) -> list[Path]:
-        return sorted(path.parent for path in self.directory.glob("*/*/run.json"))
+        return sorted(
+            {
+                path.parent
+                for pattern in ("*/run.json", "*/*/run.json")
+                for path in self.directory.glob(pattern)
+            }
+        )
 
     def read(self, folder: Path) -> Run:
         raw = (folder / "run.json").read_bytes()
@@ -87,8 +92,7 @@ class Runs(Struct, frozen=True):
         file = msgspec.json.decode(raw, type=RunFile)
         attempts = folder / "attempts.jsonl"
         lines = attempts.read_bytes().splitlines() if attempts.exists() else []
-        claims = {scenario.id: len(scenario.claims) for scenario in file.spec.scenarios}
-        outcomes: dict[Pair, Outcome] = {}
+        outcomes: dict[AttemptKey, Outcome] = {}
         unreadable = 0
         for line in lines:
             try:
@@ -96,16 +100,11 @@ class Runs(Struct, frozen=True):
             except UNREADABLE:  # a line cut short by a crash, say
                 unreadable += 1
                 continue
-            match outcome.verdict:  # explained by the run's snapshot of its scenarios?
-                case Verdict(claims=decided):
-                    fits = len(decided) == claims.get(outcome.scenario)
-                case Failed() | NoVerdict():
-                    fits = outcome.scenario in claims
-            if not fits:
+            if not file.spec.accepts(outcome):
                 unreadable += 1
                 continue
             # two processes resumed one run: the first line of an attempt counts
-            outcomes.setdefault((outcome.scenario, outcome.attempt), outcome)
+            outcomes.setdefault(outcome.key(), outcome)
         return Run(
             folder.relative_to(self.directory),
             file.spec,

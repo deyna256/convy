@@ -35,6 +35,10 @@ class Outcome(Struct, frozen=True):
     transcript: Transcript
     verdict: Verdict | Failed | NoVerdict
     stop: Stop
+    agent: str
+
+    def key(self) -> tuple[str, str, int]:
+        return self.agent, self.scenario, self.attempt
 
     def failed(self) -> bool:
         """Whether the agent or convy's model failed, or the agent's service stayed busy."""
@@ -97,7 +101,7 @@ class Scenario(Struct, frozen=True, forbid_unknown_fields=True):
         )
 
     async def outcome(
-        self, agent: Agent, participants: Participants, attempt: int, places: Places
+        self, agent: Agent, participants: Participants, attempt: int, places: Places, *, name: str
     ) -> Outcome:
         """Play the scenario once against the agent, whose `places` wait for its busy service."""
         transcript = Transcript()
@@ -114,21 +118,21 @@ class Scenario(Struct, frozen=True, forbid_unknown_fields=True):
                                 await places.retry(lambda: self.turn(conversation, message))
                             )
         except ModelFailure as failure:
-            return self.ended(attempt, transcript, NoVerdict(str(failure)), "model_failure")
+            return self.ended(attempt, transcript, NoVerdict(str(failure)), "model_failure", name)
         except Busy as busy:
             reason = f"the agent's service stayed busy: {busy}"
-            return self.ended(attempt, transcript, NoVerdict(reason), "agent_busy")
+            return self.ended(attempt, transcript, NoVerdict(reason), "agent_busy", name)
         except TurnFailed as failed:
-            return self.failed(attempt, transcript.with_turn(failed.turn), str(failed))
+            return self.failed(attempt, transcript.with_turn(failed.turn), str(failed), name)
         except Exception as error:  # opening or closing the conversation is the agent's code too
-            return self.failed(attempt, transcript, self.agent_error(error))
+            return self.failed(attempt, transcript, self.agent_error(error), name)
         try:
             decided = await CheckedJudge(participants.judge).decide(
                 transcript, tuple(claim.text for claim in self.claims)
             )
         except ModelFailure as failure:
-            return self.ended(attempt, transcript, NoVerdict(str(failure)), "model_failure")
-        return self.ended(attempt, transcript, Verdict(decided), stop)
+            return self.ended(attempt, transcript, NoVerdict(str(failure)), "model_failure", name)
+        return self.ended(attempt, transcript, Verdict(decided), stop, name)
 
     async def next(self, user: User, transcript: Transcript) -> Message | UserFinished:
         """The next visible user result, checked where custom user code enters the dialogue."""
@@ -186,9 +190,9 @@ class Scenario(Struct, frozen=True, forbid_unknown_fields=True):
     def agent_error(self, error: Exception) -> str:
         return f"[agent error: {type(error).__name__}: {error}]"
 
-    def failed(self, attempt: int, transcript: Transcript, error: str) -> Outcome:
+    def failed(self, attempt: int, transcript: Transcript, error: str, name: str) -> Outcome:
         """An agent that failed does not pass, whatever was said before: the judge is not asked."""
-        return self.ended(attempt, transcript, Failed(error), "agent_failure")
+        return self.ended(attempt, transcript, Failed(error), "agent_failure", name)
 
     def ended(
         self,
@@ -196,8 +200,9 @@ class Scenario(Struct, frozen=True, forbid_unknown_fields=True):
         transcript: Transcript,
         verdict: Verdict | Failed | NoVerdict,
         stop: Stop,
+        name: str,
     ) -> Outcome:
-        return Outcome(self.id, attempt, transcript, verdict, stop)
+        return Outcome(self.id, attempt, transcript, verdict, stop, name)
 
 
 class TurnFailed(Exception):

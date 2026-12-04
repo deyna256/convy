@@ -1,9 +1,9 @@
-"""A run: every scenario played against an agent, each outcome written to the run's folder."""
+"""Scenario rounds for named agents, with a shared user, judge and run journal."""
 
 import asyncio
 import os
 import sys
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
 from importlib import metadata
@@ -15,7 +15,7 @@ from msgspec import Struct
 
 from convy.agent import Agent, QueuedAgent
 from convy.busy import Patience, Places
-from convy.dialog import PatientJudge, PatientUser
+from convy.dialog import Failed, NoVerdict, PatientJudge, PatientUser, Verdict
 from convy.model import Participants
 from convy.scenario import Outcome, Scenario
 
@@ -24,50 +24,54 @@ if sys.platform == "win32":
 else:
     import fcntl
 
-type Pair = tuple[str, int]  # a scenario's id and an attempt's number
+type AttemptKey = tuple[str, str, int]  # agent, scenario, attempt
+type AgentMode = Literal["sequential", "concurrent"]
 
-CONVY = metadata.version("convy")  # the installed convy, which a new run records
+CONVY = metadata.version("convy")
 
 
-class Files(Struct, frozen=True):
-    """The sha256 of the project files a run was started with: its agent's file and `models.py`."""
+class AgentSpec(Struct, frozen=True):
+    """An agent's saved identity and resolved limits; no live implementation."""
 
-    agent: str = ""
-    models: str = ""
+    name: str
+    version: str = ""
+    fingerprint: str = ""
+    parallel: int = 4
+    per_minute: float = 0
+
+    def __post_init__(self) -> None:
+        if not self.name:
+            raise ValueError("an agent name must not be empty")
+        if self.parallel < 1:
+            raise ValueError("the agent's limit must be at least 1")
+        if not self.per_minute >= 0:
+            raise ValueError("the agent's limit per minute must be at least 0")
 
 
 class Limits(Struct, frozen=True, kw_only=True):
-    """How much each participant does at once: conversations with the agent, messages of the
-    simulated user, decisions of the judge; and how many requests it sends per minute, 0 for no
-    limit. Given by name, since they are easy to swap."""
+    """Shared user and judge request limits; 0 requests per minute means unlimited."""
 
-    agent: int = 4
     user: int = 4
     judge: int = 4
-    agent_per_minute: float = 0
     user_per_minute: float = 0
     judge_per_minute: float = 0
 
     def __post_init__(self) -> None:
-        for name, value in (("agent", self.agent), ("user", self.user), ("judge", self.judge)):
-            if value < 1:
-                raise ValueError(f"the {name}'s limit must be at least 1, got {value}")
-        for name, value in (
-            ("agent", self.agent_per_minute),
-            ("user", self.user_per_minute),
-            ("judge", self.judge_per_minute),
-        ):
-            if value < 0:
+        for name in ("user", "judge"):
+            if getattr(self, name) < 1:
+                raise ValueError(
+                    f"the {name}'s limit must be at least 1, got {getattr(self, name)}"
+                )
+            value = getattr(self, f"{name}_per_minute")
+            if not value >= 0:
                 raise ValueError(f"the {name}'s limit per minute must be at least 0, got {value}")
 
 
 class RunSpec(Struct, frozen=True, kw_only=True):
-    """What a run plays and with what: everything needed to continue it unchanged. Its fields are
-    given by name: a call that gave them in an older order fails instead of mixing them up."""
+    """The saved, ordered plan and initial conditions of one run."""
 
     id: str
-    agent: str
-    version: str
+    agents: tuple[AgentSpec, ...]
     user: str
     judge: str
     k: int
@@ -75,23 +79,34 @@ class RunSpec(Struct, frozen=True, kw_only=True):
     scenarios: tuple[Scenario, ...]
     started: datetime
     convy: str = CONVY
-    files: Files = Files()
-    claim_threshold: float = 1.0  # fraction of all claims that must hold
-    limits: Limits = Limits()  # the limits the run started with; a resumed run may use others
+    models_file: str = ""
+    claim_threshold: float = 1.0
+    limits: Limits = Limits()
+    agent_mode: AgentMode = "sequential"
 
     def __post_init__(self) -> None:
         if not 0 <= self.claim_threshold <= 1:
             raise ValueError(f"claim_threshold must be from 0 to 1, got {self.claim_threshold}")
+        if not self.turn_timeout > 0:
+            raise ValueError("turn_timeout must be positive")
+        if not self.agents or len({a.name for a in self.agents}) != len(self.agents):
+            raise ValueError("agents must be nonempty and have unique names")
+        if not self.scenarios or len({s.id for s in self.scenarios}) != len(self.scenarios):
+            raise ValueError("scenarios must be nonempty and have unique ids")
+        if self.k < 1:
+            raise ValueError("k must be at least 1")
+        if self.agent_mode not in ("sequential", "concurrent"):
+            raise ValueError("agent_mode must be sequential or concurrent")
 
-    def code_changes(self, files: Files, convy: str) -> tuple[str, ...]:
-        """How the code that plays the run differs from the code it started with: the agent's
-        file, `models.py` and convy itself, each a reason the run cannot continue unchanged. Known
-        without loading the project, so it is checked first. A change in a module these files
-        import, such as `gateway.py`, or in the service behind the agent, does not show here."""
-        found = []
-        if files.agent != self.files.agent:
-            found.append(f"agents/{self.agent}.py changed since the run started")
-        if files.models != self.files.models:
+    def code_changes(
+        self, fingerprints: dict[str, str], models: str, convy: str
+    ) -> tuple[str, ...]:
+        found = [
+            f"agents/{a.name}.py changed since the run started"
+            for a in self.agents
+            if fingerprints.get(a.name) != a.fingerprint
+        ]
+        if models != self.models_file:
             found.append("models.py changed since the run started")
         if convy != self.convy:
             found.append(
@@ -101,26 +116,40 @@ class RunSpec(Struct, frozen=True, kw_only=True):
             )
         return tuple(found)
 
-    def label_changes(self, version: str, user: str, judge: str) -> tuple[str, ...]:
-        """How the agent's `version`, user and judge names differ from the run's. Each is a reason
-        not to continue unchanged. Known only once the agent and `models.py` are loaded, so
-        `code_changes` comes first."""
-        found = []
-        if version != self.version:
-            found.append(f"the agent's version is {version!r}, the run has {self.version!r}")
+    def label_changes(self, versions: dict[str, str], user: str, judge: str) -> tuple[str, ...]:
+        found = [
+            f"{a.name}: the agent's version is {versions.get(a.name)!r}, the run has {a.version!r}"
+            for a in self.agents
+            if versions.get(a.name) != a.version
+        ]
         if user != self.user:
             found.append(f"the user is {user!r}, the run has {self.user!r}")
         if judge != self.judge:
             found.append(f"the judge model is {judge!r}, the run has {self.judge!r}")
         return tuple(found)
 
+    def accepts(self, outcome: Outcome) -> bool:
+        """Whether the identity and decisions belong to this saved plan."""
+        if outcome.agent not in {a.name for a in self.agents} or not 1 <= outcome.attempt <= self.k:
+            return False
+        scenario = next((s for s in self.scenarios if s.id == outcome.scenario), None)
+        if scenario is None:
+            return False
+        match outcome.verdict:
+            case Verdict(claims=claims):
+                return len(claims) == len(scenario.claims)
+            case Failed() | NoVerdict():
+                return True
+
     def short(self) -> str:
-        """The id's random part."""
         return self.id.rpartition("_")[2]
 
-    def pairs(self) -> tuple[Pair, ...]:
-        """Every attempt the run plays: each scenario, `k` times."""
-        return tuple((s.id, attempt) for s in self.scenarios for attempt in range(1, self.k + 1))
+    def keys(self) -> tuple[AttemptKey, ...]:
+        return tuple(
+            key
+            for scenario in self.scenarios
+            for key in Round(scenario, self.k).keys(tuple(a.name for a in self.agents))
+        )
 
 
 class Running(Struct, frozen=True, tag="running"):
@@ -145,7 +174,7 @@ type Status = Running | Finished | Interrupted
 class RunFile(Struct, frozen=True):
     """What `run.json` holds."""
 
-    format: Literal[11]
+    format: Literal[12]
     spec: RunSpec
     status: Status
 
@@ -160,28 +189,98 @@ class Journal(Protocol):
     def record(self, outcome: Outcome) -> None: ...
 
 
-class Bench(Struct, frozen=True):
-    """Scenarios to play, the participants that play the user and judge, and how to play them."""
+class Round(Struct, frozen=True):
+    """One scenario, all attempts of all agents, finished only after recording them."""
 
-    scenarios: tuple[Scenario, ...]
-    participants: Participants
-    attempts: int = 1
-    limits: Limits = Limits()
-    patience: Patience = Patience()
+    scenario: Scenario
+    attempts: int
 
     def __post_init__(self) -> None:
         if self.attempts < 1:
             raise ValueError(f"attempts must be at least 1, got {self.attempts}")
 
+    def keys(self, agents: tuple[str, ...]) -> tuple[AttemptKey, ...]:
+        return tuple(
+            (name, self.scenario.id, attempt)
+            for name in agents
+            for attempt in range(1, self.attempts + 1)
+        )
+
     async def run(
-        self, agent: Agent, journal: Journal, done: frozenset[Pair] = frozenset()
+        self,
+        agents: Mapping[str, Agent],
+        participants: Participants,
+        places: dict[str, Places],
+        journal: Journal,
+        done: frozenset[AttemptKey],
+        mode: AgentMode,
     ) -> tuple[Outcome, ...]:
-        """Play every scenario `attempts` times, each participant within its limit, fewer at once
-        while its service is busy, and waiting for it as `patience` allows; skip the attempts in
-        `done`. The places are made here, in the event loop that waits for them."""
+        batches = ((name,) for name in agents) if mode == "sequential" else (tuple(agents),)
+        outcomes = []
+        for batch in batches:
+            async with asyncio.TaskGroup() as group:
+                tasks = [
+                    group.create_task(
+                        self.played(
+                            name, attempt, agents[name], participants, places[name], journal
+                        )
+                    )
+                    for name, _, attempt in self.keys(batch)
+                    if (name, self.scenario.id, attempt) not in done
+                ]
+            outcomes.extend(task.result() for task in tasks)
+        return tuple(outcomes)
+
+    async def played(
+        self,
+        name: str,
+        attempt: int,
+        agent: Agent,
+        participants: Participants,
+        places: Places,
+        journal: Journal,
+    ) -> Outcome:
+        outcome = await self.scenario.outcome(agent, participants, attempt, places, name=name)
+        journal.record(outcome)
+        return outcome
+
+
+class Bench(Struct, frozen=True):
+    """Ordered scenarios played by named agents with shared test participants."""
+
+    scenarios: tuple[Scenario, ...]
+    participants: Participants
+    agents: tuple[AgentSpec, ...]
+    attempts: int = 1
+    limits: Limits = Limits()
+    patience: Patience = Patience()
+    agent_mode: AgentMode = "sequential"
+
+    def __post_init__(self) -> None:
+        if not self.agents or len({a.name for a in self.agents}) != len(self.agents):
+            raise ValueError("agents must be nonempty and have unique names")
+        if not self.scenarios or len({s.id for s in self.scenarios}) != len(self.scenarios):
+            raise ValueError("scenarios must be nonempty and have unique ids")
+        if self.attempts < 1:
+            raise ValueError(f"attempts must be at least 1, got {self.attempts}")
+        if self.agent_mode not in ("sequential", "concurrent"):
+            raise ValueError("agent_mode must be sequential or concurrent")
+
+    async def run(
+        self,
+        agents: Mapping[str, Agent],
+        journal: Journal,
+        done: frozenset[AttemptKey] = frozenset(),
+    ) -> tuple[Outcome, ...]:
+        names = tuple(a.name for a in self.agents)
+        if set(agents) != set(names):
+            raise ValueError("agent implementations must match the planned agent names")
+        expected = {key for s in self.scenarios for key in Round(s, self.attempts).keys(names)}
+        if not done <= expected:
+            raise ValueError("completed attempts do not belong to this plan")
+        places = {a.name: Places(a.parallel, self.patience, a.per_minute) for a in self.agents}
+        queued = {name: QueuedAgent(agents[name], places[name]) for name in names}
         limits = self.limits
-        conversations = Places(limits.agent, self.patience, limits.agent_per_minute)
-        queued = QueuedAgent(agent, conversations)
         participants = Participants(
             PatientUser(
                 self.participants.user, Places(limits.user, self.patience, limits.user_per_minute)
@@ -191,40 +290,25 @@ class Bench(Struct, frozen=True):
                 Places(limits.judge, self.patience, limits.judge_per_minute),
             ),
         )
-        async with asyncio.TaskGroup() as group:
-            tasks = [
-                group.create_task(
-                    self.played(scenario, attempt, queued, participants, conversations, journal)
+        outcomes = []
+        for scenario in self.scenarios:
+            outcomes.extend(
+                await Round(scenario, self.attempts).run(
+                    queued, participants, places, journal, done, self.agent_mode
                 )
-                for scenario in self.scenarios
-                for attempt in range(1, self.attempts + 1)
-                if (scenario.id, attempt) not in done
-            ]
-        return tuple(task.result() for task in tasks)
-
-    async def played(
-        self,
-        scenario: Scenario,
-        attempt: int,
-        agent: Agent,
-        participants: Participants,
-        conversations: Places,
-        journal: Journal,
-    ) -> Outcome:
-        outcome = await scenario.outcome(agent, participants, attempt, conversations)
-        journal.record(outcome)
-        return outcome
+            )
+        return tuple(outcomes)
 
 
 class RunJournal(Struct, frozen=True):
-    """A run's folder, `<directory>/<agent>/<id>/`: `run.json` with the specification and the
+    """A run's folder, `<directory>/<id>/`: `run.json` with the specification and the
     status, rewritten whole, and `attempts.jsonl`, a line per attempt, only appended to."""
 
     directory: Path
     spec: RunSpec
 
     def folder(self) -> Path:
-        return self.directory / self.spec.agent / self.spec.id
+        return self.directory / self.spec.id
 
     def create(self) -> None:
         """Make the folder of a new run; an existing one is an error, never written over."""
@@ -256,10 +340,12 @@ class RunJournal(Struct, frozen=True):
 
     def write(self, status: Status) -> None:
         temporary = self.folder() / "run.json.tmp"
-        temporary.write_bytes(msgspec.json.encode(RunFile(11, self.spec, status)))
+        temporary.write_bytes(msgspec.json.encode(RunFile(12, self.spec, status)))
         temporary.replace(self.folder() / "run.json")  # never half-written
 
     def record(self, outcome: Outcome) -> None:
+        if not self.spec.accepts(outcome):
+            raise ValueError(f"outcome {outcome.key()} does not belong to the run plan")
         line = msgspec.json.encode(outcome) + b"\n"
         with (self.folder() / "attempts.jsonl").open("a+b") as file:
             if file.seek(0, os.SEEK_END) > 0:
@@ -269,15 +355,28 @@ class RunJournal(Struct, frozen=True):
             file.write(line)
 
     async def play(
-        self, bench: Bench, agent: Agent, journal: Journal, done: frozenset[Pair] = frozenset()
+        self,
+        bench: Bench,
+        agents: Mapping[str, Agent],
+        journal: Journal,
+        done: frozenset[AttemptKey] = frozenset(),
     ) -> tuple[Outcome, ...]:
         """Play the run's attempts not in `done` into `journal` — this one, or one that wraps it —
         and keep the status: running while it plays, then finished, or interrupted when anything
         stops it. A run another process plays is `RunInUse`, and nothing is played or written."""
+        if (
+            bench.scenarios != self.spec.scenarios
+            or bench.attempts != self.spec.k
+            or tuple((a.name, a.version, a.fingerprint) for a in bench.agents)
+            != tuple((a.name, a.version, a.fingerprint) for a in self.spec.agents)
+        ):
+            raise ValueError("bench does not match the saved run plan")
         with self.held():
             self.write(Running())
             try:
-                outcomes = await bench.run(agent, journal, done)
+                outcomes = await bench.run(agents, journal, done)
+                if done | {o.key() for o in outcomes} != set(self.spec.keys()):
+                    raise ValueError("the run did not complete its saved plan")
             except BaseException:  # Ctrl+C cancels the bench; a bug in convy stops it too
                 self.write(Interrupted(datetime.now().astimezone()))
                 raise

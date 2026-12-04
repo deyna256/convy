@@ -50,7 +50,11 @@ run `uv add --editable /path/to/convy` in `my-bench`, using the path to your loc
 Set `GW_BASE_URL` and `GW_API_KEY` in `.env` for your OpenAI-compatible gateway.
 Check the model names in `models.py`, then run `uv run convy run echo` to play the scenarios.
 
-Each run is saved under `results/<agent>/<run>/`, with its settings in `run.json` and one
+Test several agents together with `uv run convy run echo candidate -k 3`: every agent finishes
+all three attempts of a scenario before the next scenario starts. They share your user and
+judge. Choose sequential or concurrent agents in the [run settings](https://github.com/deyna256/convy/blob/main/docs/runs.md#how-much-runs-at-once).
+
+Each run is saved under `results/<run>/`, with its settings in `run.json` and one
 completed attempt per line in `attempts.jsonl`. Use the
 [Python interface](https://github.com/deyna256/convy/blob/main/docs/python.md) or
 [export tables](https://github.com/deyna256/convy/blob/main/docs/results.md) for your own analysis.

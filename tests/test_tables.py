@@ -8,6 +8,8 @@ import msgspec
 import pytest
 
 from convy import (
+    AgentRow,
+    AgentSpec,
     AnswerRow,
     AttemptRow,
     ClaimRow,
@@ -20,7 +22,7 @@ from convy import (
     Tables,
 )
 from convy.agent import Answer, Call, Message, NoUsage, Thought, Usage
-from convy.bench import Files, Finished, Interrupted, Limits, Running, RunSpec
+from convy.bench import Finished, Interrupted, Limits, Running, RunSpec
 from convy.dialog import (
     Claim,
     Failed,
@@ -43,8 +45,7 @@ REFUND = Scenario(
 HELLO = Scenario("hello", 2, "Say hi.", (Requirement("greets"),))
 SPEC = RunSpec(
     id="2026-10-06T00-00-00_ab12",
-    agent="bot",
-    version="2",
+    agents=(AgentSpec("bot", "2", "aa", parallel=2, per_minute=60),),
     user="user-model",
     judge="judge-model",
     k=2,
@@ -52,9 +53,9 @@ SPEC = RunSpec(
     scenarios=(REFUND, HELLO),
     started=DAY,
     convy="0.6.0",
-    files=Files(agent="aa", models="bb"),
+    models_file="bb",
     claim_threshold=0.5,
-    limits=Limits(agent=2, user=3, judge=1, agent_per_minute=60, judge_per_minute=30),
+    limits=Limits(user=3, judge=1, judge_per_minute=30),
 )
 CALL = Call(
     kind="tool",
@@ -84,9 +85,9 @@ TALK = Transcript(
     (Turn(Message("Refund,\nplease"), FULL, 1.5), Turn(Message("7"), Answer("Done"), 0.5))
 )
 OUTCOMES = (
-    Outcome("hello", 1, Transcript(), NoVerdict("judge down"), "model_failure"),
-    Outcome("refund", 2, Transcript(), Failed("agent down"), "agent_failure"),
-    Outcome("refund", 1, TALK, VERDICT, "user_stop"),
+    Outcome("hello", 1, Transcript(), NoVerdict("judge down"), "model_failure", agent="bot"),
+    Outcome("refund", 2, Transcript(), Failed("agent down"), "agent_failure", agent="bot"),
+    Outcome("refund", 1, TALK, VERDICT, "user_stop", agent="bot"),
 )
 RUN = Run(Path("bot/2026-10-06T00-00-00_ab12"), SPEC, Finished(DAY + timedelta(hours=1)), OUTCOMES)
 LIVE = Run(
@@ -104,8 +105,6 @@ def test_a_run_row_holds_every_value_of_its_spec_and_status():
     first, second = TABLES.runs().rows
     assert first == RunRow(
         run=RUN_ID,
-        agent="bot",
-        version="2",
         user_model="user-model",
         judge_model="judge-model",
         k=2,
@@ -115,15 +114,13 @@ def test_a_run_row_holds_every_value_of_its_spec_and_status():
         started=DAY,
         status="finished",
         ended=DAY + timedelta(hours=1),
-        agent_parallel=2,
         user_parallel=3,
         judge_parallel=1,
-        agent_per_minute=60,
         user_per_minute=0,
         judge_per_minute=30,
-        agent_file="aa",
         models_file="bb",
-        format=11,
+        agent_mode="sequential",
+        format=12,
         path="bot/2026-10-06T00-00-00_ab12",
         unreadable=0,
     )
@@ -181,6 +178,7 @@ def test_claims_come_in_the_order_of_their_scenario():
 def test_attempts_come_by_scenario_then_number_with_their_verdict():
     assert TABLES.attempts().rows == (
         AttemptRow(
+            agent="bot",
             run=RUN_ID,
             scenario="refund",
             attempt=1,
@@ -189,6 +187,7 @@ def test_attempts_come_by_scenario_then_number_with_their_verdict():
             stop="user_stop",
         ),
         AttemptRow(
+            agent="bot",
             run=RUN_ID,
             scenario="refund",
             attempt=2,
@@ -197,6 +196,7 @@ def test_attempts_come_by_scenario_then_number_with_their_verdict():
             stop="agent_failure",
         ),
         AttemptRow(
+            agent="bot",
             run=RUN_ID,
             scenario="hello",
             attempt=1,
@@ -208,7 +208,7 @@ def test_attempts_come_by_scenario_then_number_with_their_verdict():
 
 
 def test_an_attempt_of_a_scenario_the_spec_lacks_is_kept_last():
-    gone = Outcome("gone", 1, Transcript(), NoVerdict("judge down"), "model_failure")
+    gone = Outcome("gone", 1, Transcript(), NoVerdict("judge down"), "model_failure", agent="bot")
     run = msgspec.structs.replace(RUN, outcomes=(gone, *OUTCOMES))
     rows = Tables((run,)).attempts().rows
     assert [(row.scenario, row.attempt) for row in rows] == [
@@ -222,6 +222,7 @@ def test_an_attempt_of_a_scenario_the_spec_lacks_is_kept_last():
 def test_decisions_hold_what_the_judge_said_and_none_for_what_it_did_not():
     assert TABLES.decisions().rows == (
         DecisionRow(
+            agent="bot",
             run=RUN_ID,
             scenario="refund",
             attempt=1,
@@ -230,6 +231,7 @@ def test_decisions_hold_what_the_judge_said_and_none_for_what_it_did_not():
             reason="asked",
         ),
         DecisionRow(
+            agent="bot",
             run=RUN_ID,
             scenario="refund",
             attempt=1,
@@ -243,6 +245,7 @@ def test_decisions_hold_what_the_judge_said_and_none_for_what_it_did_not():
 def test_answers_hold_the_dialogue_and_each_token_count_or_none():
     assert TABLES.answers().rows == (
         AnswerRow(
+            agent="bot",
             run=RUN_ID,
             scenario="refund",
             attempt=1,
@@ -258,6 +261,7 @@ def test_answers_hold_the_dialogue_and_each_token_count_or_none():
             cache_write=0,
         ),
         AnswerRow(
+            agent="bot",
             run=RUN_ID,
             scenario="refund",
             attempt=1,
@@ -278,6 +282,7 @@ def test_answers_hold_the_dialogue_and_each_token_count_or_none():
 def test_steps_hold_thoughts_and_calls_with_reported_empty_and_missing_values():
     assert TABLES.steps().rows == (
         StepRow(
+            agent="bot",
             run=RUN_ID,
             scenario="refund",
             attempt=1,
@@ -298,6 +303,7 @@ def test_steps_hold_thoughts_and_calls_with_reported_empty_and_missing_values():
             received=None,
         ),
         StepRow(
+            agent="bot",
             run=RUN_ID,
             scenario="refund",
             attempt=1,
@@ -318,6 +324,7 @@ def test_steps_hold_thoughts_and_calls_with_reported_empty_and_missing_values():
             received="",
         ),
         StepRow(
+            agent="bot",
             run=RUN_ID,
             scenario="refund",
             attempt=1,
@@ -361,7 +368,7 @@ def test_records_keep_none_and_datetimes():
 
 
 def test_tables_come_in_order_with_their_rows_and_columns():
-    keys = ["run", "scenario", "attempt"]
+    keys = ["run", "agent", "scenario", "attempt"]
     tokens = ["input", "output", "thinking", "cache_read", "cache_write"]
     assert [
         (t.name, t.row, [f.encode_name for f in msgspec.structs.fields(t.row)]) for t in TABLES
@@ -371,8 +378,6 @@ def test_tables_come_in_order_with_their_rows_and_columns():
             RunRow,
             [
                 "run",
-                "agent",
-                "version",
                 "user_model",
                 "judge_model",
                 "k",
@@ -382,18 +387,21 @@ def test_tables_come_in_order_with_their_rows_and_columns():
                 "started",
                 "status",
                 "ended",
-                "agent_parallel",
                 "user_parallel",
                 "judge_parallel",
-                "agent_per_minute",
                 "user_per_minute",
                 "judge_per_minute",
-                "agent_file",
                 "models_file",
+                "agent_mode",
                 "format",
                 "path",
                 "unreadable",
             ],
+        ),
+        (
+            "agents",
+            AgentRow,
+            ["run", "agent", "version", "agent_file", "agent_parallel", "agent_per_minute"],
         ),
         ("scenarios", ScenarioRow, ["run", "scenario", "instructions", "max_turns"]),
         ("claims", ClaimRow, ["run", "scenario", "claim", "text", "required"]),
@@ -432,9 +440,16 @@ COLUMNS = {  # (class, field): the columns it fills; () for a field that only ho
     ("Run", "outcomes"): (),
     ("Run", "unreadable"): ("runs.unreadable",),
     ("Run", "format"): ("runs.format",),
+    ("RunSpec", "agents"): (),
+    ("RunSpec", "models_file"): ("runs.models_file",),
+    ("RunSpec", "agent_mode"): ("runs.agent_mode",),
+    ("AgentSpec", "name"): ("agents.agent",),
+    ("AgentSpec", "version"): ("agents.version",),
+    ("AgentSpec", "fingerprint"): ("agents.agent_file",),
+    ("AgentSpec", "parallel"): ("agents.agent_parallel",),
+    ("AgentSpec", "per_minute"): ("agents.agent_per_minute",),
+    ("Outcome", "agent"): ("attempts.agent",),
     ("RunSpec", "id"): ("runs.run",),
-    ("RunSpec", "agent"): ("runs.agent",),
-    ("RunSpec", "version"): ("runs.version",),
     ("RunSpec", "user"): ("runs.user_model",),
     ("RunSpec", "judge"): ("runs.judge_model",),
     ("RunSpec", "k"): ("runs.k",),
@@ -442,15 +457,10 @@ COLUMNS = {  # (class, field): the columns it fills; () for a field that only ho
     ("RunSpec", "scenarios"): (),
     ("RunSpec", "started"): ("runs.started",),
     ("RunSpec", "convy"): ("runs.convy",),
-    ("RunSpec", "files"): (),
     ("RunSpec", "claim_threshold"): ("runs.claim_threshold",),
     ("RunSpec", "limits"): (),
-    ("Files", "agent"): ("runs.agent_file",),
-    ("Files", "models"): ("runs.models_file",),
-    ("Limits", "agent"): ("runs.agent_parallel",),
     ("Limits", "user"): ("runs.user_parallel",),
     ("Limits", "judge"): ("runs.judge_parallel",),
-    ("Limits", "agent_per_minute"): ("runs.agent_per_minute",),
     ("Limits", "user_per_minute"): ("runs.user_per_minute",),
     ("Limits", "judge_per_minute"): ("runs.judge_per_minute",),
     ("Finished", "ended"): ("runs.ended",),
@@ -495,10 +505,11 @@ COLUMNS = {  # (class, field): the columns it fills; () for a field that only ho
     ("Call", "sent"): ("steps.sent",),
     ("Call", "received"): ("steps.received",),
 }
-CHILDREN = ("scenarios", "claims", "attempts", "decisions", "answers", "steps")
+CHILDREN = ("agents", "scenarios", "claims", "attempts", "decisions", "answers", "steps")
 KEYS = {  # copied from the parent row, or a position from 1: no field of their own
     *(f"{table}.run" for table in CHILDREN),
     *(f"{table}.scenario" for table in ("claims", "decisions", "answers", "steps")),
+    *(f"{table}.agent" for table in ("decisions", "answers", "steps")),
     *(f"{table}.attempt" for table in ("decisions", "answers", "steps")),
     *("claims.claim", "decisions.claim", "answers.turn", "steps.turn", "steps.step"),
 }
@@ -639,7 +650,7 @@ def answered(usage: Usage | NoUsage, seconds: float) -> Turn:
 def played(
     scenario: str, attempt: int, verdict: Verdict | Failed | NoVerdict, *turns: Turn
 ) -> Outcome:
-    return Outcome(scenario, attempt, Transcript(turns), verdict, "user_stop")
+    return Outcome(scenario, attempt, Transcript(turns), verdict, "user_stop", agent="bot")
 
 
 NUMBERS = Run(

@@ -1,8 +1,8 @@
 # Run from Python
 
-A `Bench` runs scenarios against an agent. A `RunJournal` saves each attempt to disk.
+A `Bench` runs scenarios against named agents. A `RunJournal` saves each attempt to disk.
 This example runs locally with an echo agent and fake models, then reads the recorded results.
-Run it in a directory where `results/echo/first/` does not already exist.
+Run it in a directory where `results/first/` does not already exist.
 
 ```python
 import asyncio
@@ -10,9 +10,11 @@ from datetime import datetime
 from pathlib import Path
 
 from convy import (
+    AgentSpec,
     Bench,
     Claim,
     Limits,
+    Message,
     Participants,
     Reason,
     Requirement,
@@ -21,9 +23,20 @@ from convy import (
     RunSpec,
     Scenario,
     TimeLimited,
+    Transcript,
     UserFinished,
 )
-from convy.fakes import Echo, FakeJudge, FakeUser
+from convy.fakes import Echo, FakeJudge
+
+
+class Greeting:
+    name = "greeting"
+
+    async def next(self, transcript: Transcript, instructions: str) -> Message | UserFinished:
+        messages = ("Hello!", "Thank you!")
+        turn = len(transcript.turns)
+        return Message(messages[turn]) if turn < len(messages) else UserFinished()
+
 
 scenario = Scenario(
     id="greet",
@@ -32,15 +45,15 @@ scenario = Scenario(
     claims=(Requirement("The agent answered the greeting", required=True),),
 )
 participants = Participants(
-    user=FakeUser("Hello!", "Thank you!", UserFinished()),
+    user=Greeting(),
     judge=FakeJudge((Claim(True, Reason("it answered")),)),
 )
-limits = Limits(agent=2, user=4, judge=1, judge_per_minute=50)
-bench = Bench((scenario,), participants, limits=limits)
+limits = Limits(user=4, judge=1, judge_per_minute=50)
+agents = (AgentSpec("echo", parallel=2),)
+bench = Bench((scenario,), participants, agents, limits=limits)
 spec = RunSpec(
-    id="first",  # the run's folder: results/echo/first/
-    agent="echo",
-    version="",
+    id="first",  # the run's folder: results/first/
+    agents=agents,
     user=participants.user.name,
     judge=participants.judge.name,
     k=bench.attempts,
@@ -54,24 +67,33 @@ results = Path("results")
 journal = RunJournal(results, spec)
 journal.create()
 agent = TimeLimited(Echo(), spec.turn_timeout)
-asyncio.run(journal.play(bench, agent, journal))
+asyncio.run(journal.play(bench, {"echo": agent}, journal))
 for run in Runs(results):
     scenarios = {s.id: s for s in run.spec.scenarios}
     for outcome in run.outcomes:
         scenario = scenarios[outcome.scenario]
-        print(scenario.id, outcome.attempt, outcome.stop)
+        print(outcome.agent, scenario.id, outcome.attempt, outcome.stop)
         print(outcome.transcript.as_text())
 ```
+
+For several agents, add their `AgentSpec` entries to both the bench and specification, and pass
+a mapping of those names to implementations to `play`. Set `agent_mode="concurrent"` on the
+bench and initial specification to run agents concurrently within each scenario. The default
+is `"sequential"`. Each round waits for every agent and all its attempts before the next scenario.
+`Greeting` derives its next message from each attempt's transcript, so every agent and repeat
+gets the full script even when attempts overlap.
 
 The run's `spec` holds its scenario definitions and settings. Each outcome holds the dialogue,
 raw judge decisions and stop reason. Use these records to build your own analysis or report.
 For flat tables, CSV and JSON Lines, see [Results as data](results.md).
 
-Replace `Echo()` with your agent and the fakes with your [user](users.md) and [judge](judge.md).
+Replace `Echo()` with your agent, `Greeting()` with your [user](users.md), and `FakeJudge` with
+your [judge](judge.md).
 Use `Bench(..., patience=Patience(seconds=300))` to change the default 120-second retry budget
 for busy services. `RunJournal.play` raises `RunInUse` if another process holds the run lock.
-When calling `RunJournal.play` directly, ensure the `Bench` uses the scenarios and settings
-recorded in the journal's `RunSpec`.
+`RunJournal.play` checks that the bench matches the saved scenarios, attempt count and ordered
+agent names, versions and fingerprints before starting. Shared and per-agent limits may
+change when resuming.
 
 ## Score a verdict
 

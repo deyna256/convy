@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from convy import Requirement, Tables
+from convy import AgentSpec, Requirement, Tables
 from convy.bench import Limits, Running, RunSpec
 from convy.fakes import Echo
 from convy.model import Participants
@@ -51,11 +51,13 @@ def test_init_skips_compiled_files(tmp_path: Path):
 def test_files_are_fingerprinted_to_tell_a_change(tmp_path: Path):
     write(tmp_path / "agents" / "bot.py", "agent = 1\n")
     write(tmp_path / "models.py", "participants = 1\n")
-    before = Project(tmp_path).files("bot")
-    assert len(before.agent) == len(before.models) == 64
+    project = Project(tmp_path)
+    before = project.fingerprint(project.agent_file("bot"))
+    models = project.fingerprint(tmp_path / "models.py")
+    assert len(before) == len(models) == 64
     write(tmp_path / "agents" / "bot.py", "agent = 2\n")
-    after = Project(tmp_path).files("bot")
-    assert (after.agent != before.agent, after.models == before.models) == (True, True)
+    assert project.fingerprint(project.agent_file("bot")) != before
+    assert project.fingerprint(tmp_path / "models.py") == models
 
 
 def test_agent_is_loaded_with_its_version(tmp_path: Path):
@@ -204,43 +206,42 @@ def limited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
 
 
 def test_limits_come_from_the_project_table(limited: Project):
-    assert limited.limits("fast") == Limits(
-        agent=20, user=4, judge=2, agent_per_minute=600, judge_per_minute=120
-    )
-    assert limited.limits("other") == Limits(agent=3, user=4, judge=2, judge_per_minute=120)
+    settings = limited.settings()
+    assert settings.agent_spec("fast") == AgentSpec("fast", parallel=20, per_minute=600)
+    assert settings.agent_spec("other") == AgentSpec("other", parallel=3)
+    assert settings.limits() == Limits(user=4, judge=2, judge_per_minute=120)
 
 
-def test_a_limit_per_minute_comes_from_the_environment_too(
-    limited: Project, monkeypatch: pytest.MonkeyPatch
-):
+def test_a_limit_per_minute_comes_from_the_environment_too(limited, monkeypatch):
     monkeypatch.setenv("CONVY_USER_PER_MINUTE", "30")
     monkeypatch.setenv("CONVY_AGENT_PER_MINUTE", "60")
     monkeypatch.setenv("CONVY_AGENTS__FAST__PER_MINUTE", "90")
-    assert limited.limits("fast").agent_per_minute == 90
-    assert limited.limits("other").agent_per_minute == 60
-    assert limited.limits("other").user_per_minute == 30
+    settings = limited.settings()
+    assert settings.agent_spec("fast").per_minute == 90
+    assert settings.agent_spec("other").per_minute == 60
+    assert settings.limits().user_per_minute == 30
 
 
-def test_the_environment_wins_over_env_file_and_table(
-    limited: Project, monkeypatch: pytest.MonkeyPatch
-):
-    env = "GW_API_KEY=secret\nCONVY_JUDGE_PARALLEL=5\nCONVY_USER_PARALLEL=6\n"
-    write(limited.directory / ".env", env)
+def test_the_environment_wins_over_env_file_and_table(limited, monkeypatch):
+    write(
+        limited.directory / ".env",
+        "GW_API_KEY=secret\nCONVY_JUDGE_PARALLEL=5\nCONVY_USER_PARALLEL=6\n",
+    )
     monkeypatch.setenv("CONVY_USER_PARALLEL", "7")
     monkeypatch.setenv("CONVY_AGENTS__FAST__PARALLEL", "1")
-    assert limited.limits("fast") == Limits(
-        agent=1, user=7, judge=5, agent_per_minute=600, judge_per_minute=120
-    )
+    assert limited.settings().agent_spec("fast").parallel == 1
+    assert limited.settings().limits() == Limits(user=7, judge=5, judge_per_minute=120)
 
 
-def test_agents_are_matched_in_any_case(limited: Project, monkeypatch: pytest.MonkeyPatch):
-    assert limited.limits("bot").agent == 9
-    monkeypatch.setenv("CONVY_AGENTS__BOT__PARALLEL", "11")  # the environment gives `bot`
-    assert limited.limits("Bot").agent == 11
+def test_agents_are_matched_in_any_case(limited, monkeypatch):
+    assert limited.settings().agent_spec("bot").parallel == 9
+    monkeypatch.setenv("CONVY_AGENTS__BOT__PARALLEL", "11")
+    assert limited.settings().agent_spec("Bot").parallel == 11
 
 
-def test_limits_default_to_4_without_a_table(tmp_path: Path):
-    assert Project(tmp_path).limits("bot") == Limits()
+def test_limits_default_to_4_without_a_table(tmp_path):
+    assert Project(tmp_path).settings().limits() == Limits()
+    assert Project(tmp_path).settings().agent_spec("bot") == AgentSpec("bot")
 
 
 @pytest.mark.parametrize(
@@ -260,7 +261,7 @@ def test_limits_default_to_4_without_a_table(tmp_path: Path):
 def test_a_wrong_table_is_an_error_that_names_the_file(tmp_path: Path, table: str, error: str):
     write(tmp_path / "pyproject.toml", table)
     with pytest.raises(ValueError, match=re.escape(f"{tmp_path / 'pyproject.toml'}: ")) as raised:
-        Project(tmp_path).limits("bot")
+        Project(tmp_path).settings()
     assert error in str(raised.value)
 
 
@@ -269,16 +270,15 @@ def test_a_wrong_variable_is_an_error_that_names_the_variables(
 ):
     monkeypatch.setenv("CONVY_JUDGE_PARALLEL", "0")
     with pytest.raises(ValueError, match=re.escape("CONVY_* variables: Expected `int` >= 1")):
-        Project(tmp_path).limits("bot")
+        Project(tmp_path).settings()
 
 
-TABLE_NAMES = ("runs", "scenarios", "claims", "attempts", "decisions", "answers", "steps")
+TABLE_NAMES = ("runs", "agents", "scenarios", "claims", "attempts", "decisions", "answers", "steps")
 SAID = Run(
     Path("bot/r"),
     RunSpec(
         id="r",
-        agent="bot",
-        version="1",
+        agents=(AgentSpec("bot", "1"),),
         user="u",
         judge="j",
         k=1,

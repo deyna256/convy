@@ -5,6 +5,7 @@ import asyncio
 import io
 import secrets
 import sys
+from collections.abc import Mapping
 from datetime import datetime
 from fnmatch import fnmatch
 from pathlib import Path
@@ -22,11 +23,10 @@ from pydantic_settings import (
 from convy.agent import Agent, NoUsage, TimeLimited, Usage
 from convy.bench import (
     CONVY,
+    AttemptKey,
     Bench,
-    Files,
     Finished,
     Journal,
-    Pair,
     RunInUse,
     RunJournal,
     RunSpec,
@@ -34,7 +34,7 @@ from convy.bench import (
 from convy.dialog import Failed, ModelJudge, NoVerdict, Verdict
 from convy.fakes import FakeModel, FakeUser, MemoryJournal
 from convy.model import Participants
-from convy.project import Project, ProjectAgent
+from convy.project import Project
 from convy.runs import Run, Runs
 from convy.scenario import Outcome, Requirement, Scenario
 from convy.tables import Tables
@@ -73,7 +73,10 @@ class ProgressJournal(Struct, frozen=True):
             case NoVerdict():
                 mark = "?"
         seconds = sum(turn.seconds for turn in outcome.transcript.turns)
-        line = f"  {mark} {outcome.scenario} #{outcome.attempt}  {seconds:.1f} s  {outcome.stop}"
+        line = (
+            f"  {mark} {outcome.agent}: {outcome.scenario} #{outcome.attempt}"
+            f"  {seconds:.1f} s  {outcome.stop}"
+        )
         print(line + note)
 
 
@@ -97,15 +100,15 @@ class Recorded(Struct, frozen=True):
     journal: RunJournal
 
     def outcomes(
-        self, bench: Bench, agent: Agent, done: frozenset[Pair] = frozenset()
+        self, bench: Bench, agents: Mapping[str, Agent], done: frozenset[AttemptKey] = frozenset()
     ) -> tuple[Outcome, ...]:
         try:
             progress = ProgressJournal(self.journal, self.journal.spec)
-            return asyncio.run(self.journal.play(bench, agent, progress, done))
+            return asyncio.run(self.journal.play(bench, agents, progress, done))
         except KeyboardInterrupt:
             spec = self.journal.spec
             run = Runs(self.journal.directory).read(self.journal.folder())
-            print(f"interrupted: {len(run.done())} of {len(spec.pairs())} attempts recorded")
+            print(f"interrupted: {len(run.done())} of {len(spec.keys())} attempts recorded")
             print(f"resume with: convy resume {spec.short()}")
             print(f"results: {self.journal.folder()}")
             raise SystemExit(130) from None
@@ -156,99 +159,112 @@ class RunCommand(BaseModel):
             raise SystemExit(2)
         project = Project(Path())
         try:
-            agents = [project.agent(name) for name in self.agents]
-            benches = [self.bench(project, loaded.name) for loaded in agents]
-            fingerprints = {
-                loaded.name: project.files(loaded.name) for loaded in agents if not self.smoke
-            }
-        except ValidationError as error:  # settings in the project's files
+            if not self.agents or len(set(self.agents)) != len(self.agents):
+                raise ValueError("agents must be nonempty and have unique names")
+            loaded = [project.agent(name) for name in self.agents]
+            settings = project.settings()
+            if self.smoke:
+                participants = Participants(
+                    FakeUser("Hello! What can you help me with?"),
+                    ModelJudge(FakeModel('{"claims": [{"pass": true, "reason": "smoke"}]}')),
+                )
+                scenarios = (SMOKE,)
+            else:
+                scenarios = tuple(s for s in project.scenarios() if fnmatch(s.id, self.scenarios))
+                if not scenarios:
+                    raise ValueError(f"no scenario matches {self.scenarios!r}")
+                participants = project.participants()
+            specs = tuple(
+                settings.agent_spec(
+                    a.name,
+                    a.version,
+                    "" if self.smoke else project.fingerprint(project.agent_file(a.name)),
+                )
+                for a in loaded
+            )
+            started = datetime.now().astimezone()
+            spec = RunSpec(
+                id=f"{started:%Y-%m-%dT%H-%M-%S}_{secrets.token_hex(2)}",
+                agents=specs,
+                user=participants.user.name,
+                judge=participants.judge.name,
+                k=1 if self.smoke else self.k,
+                turn_timeout=self.turn_timeout,
+                scenarios=scenarios,
+                started=started,
+                claim_threshold=self.claim_threshold,
+                models_file=""
+                if self.smoke
+                else project.fingerprint(project.directory / "models.py"),
+                limits=settings.limits(),
+                agent_mode=settings.agent_mode,
+            )
+            bench = Bench(
+                spec.scenarios,
+                participants,
+                spec.agents,
+                spec.k,
+                spec.limits,
+                agent_mode=spec.agent_mode,
+            )
+            agents = {a.name: TimeLimited(a.agent, spec.turn_timeout) for a in loaded}
+        except ValidationError as error:
             Invalid(error).show()
             raise SystemExit(2) from None
-        except Exception as error:  # anything else wrong in the project's files
+        except Exception as error:
             print(f"error: {error}", file=sys.stderr)
             raise SystemExit(2) from None
-        failed = False
-        played = []
-        for loaded, bench in zip(agents, benches, strict=True):
-            agent = TimeLimited(loaded.agent, self.turn_timeout)
-            if self.smoke:
-                outcomes = asyncio.run(self.smoked(bench, agent, loaded.name))
-            else:
-                journal = self.journal(project, bench, loaded, fingerprints[loaded.name])
-                outcomes = Recorded(journal).outcomes(bench, agent)
-                played.append(journal)
-            failed |= any(outcome.failed() for outcome in outcomes)
-        below = False
-        if not self.smoke:
-            for journal in played:
-                print(f"results: {journal.folder()}")
-                if self.fail_under is not None:
-                    below |= self.below(self.fail_under, journal)
+        if self.smoke:
+            outcomes = asyncio.run(bench.run(agents, MemoryJournal()))
+            for outcome in outcomes:
+                self.smoked(outcome)
+            below = False
+        else:
+            journal = RunJournal(project.results(), spec)
+            journal.create()
+            print(
+                f"run {spec.id}: {', '.join(agents)}, "
+                f"{len(spec.scenarios)} scenarios, {spec.k} attempts each"
+            )
+            outcomes = Recorded(journal).outcomes(bench, agents)
+            print(f"results: {journal.folder()}")
+            below = self.fail_under is not None and self.below(self.fail_under, journal)
+        failed = any(outcome.failed() for outcome in outcomes)
         raise SystemExit(1 if failed else 3 if below else 0)
 
     def below(self, bar: float, journal: RunJournal) -> bool:
-        """Whether the run's pass rate is below the bar, saying so; no judged attempt is below."""
+        """Apply the pass-rate threshold separately to every agent, without changing raw data."""
         run = Runs(journal.directory).read(journal.folder())
         scenarios = {s.id: s for s in run.spec.scenarios}
-        passed, judged = 0, 0
-        for outcome in run.outcomes:
-            match outcome.verdict:
-                case Verdict() as verdict:
-                    scenario = scenarios[outcome.scenario]
-                    passed += scenario.score(verdict, threshold=run.spec.claim_threshold).passed
-                    judged += 1
-                case Failed():
-                    judged += 1
-        rate = passed / judged if judged else None
-        low = rate is None or rate < bar
-        seen = (
-            "no attempt judged" if rate is None else f"pass rate {passed} of {judged} ({rate:.1%})"
-        )
-        print(f"{journal.spec.agent}: {seen}, {'below' if low else 'at least'} {bar * 100:.10g}%")
-        return low
+        below = False
+        for agent in run.spec.agents:
+            passed, judged = 0, 0
+            for outcome in run.outcomes:
+                if outcome.agent != agent.name:
+                    continue
+                match outcome.verdict:
+                    case Verdict() as verdict:
+                        passed += (
+                            scenarios[outcome.scenario]
+                            .score(verdict, threshold=run.spec.claim_threshold)
+                            .passed
+                        )
+                        judged += 1
+                    case Failed():
+                        judged += 1
+            rate = passed / judged if judged else None
+            low = rate is None or rate < bar
+            seen = (
+                "no attempt judged"
+                if rate is None
+                else f"pass rate {passed} of {judged} ({rate:.1%})"
+            )
+            print(f"{agent.name}: {seen}, {'below' if low else 'at least'} {bar * 100:.10g}%")
+            below |= low
+        return below
 
-    def bench(self, project: Project, agent: str) -> Bench:
-        """A bench with its own participants and limits: each agent loads `models.py` afresh,
-        since a fake model's replies run on across its calls."""
-        if self.smoke:
-            user = FakeUser("Hello! What can you help me with?", "Thank you!")
-            judge = ModelJudge(FakeModel('{"claims": [{"pass": true, "reason": "smoke"}]}'))
-            return Bench((SMOKE,), Participants(user, judge))
-        scenarios = tuple(s for s in project.scenarios() if fnmatch(s.id, self.scenarios))
-        if not scenarios:
-            raise ValueError(f"no scenario matches {self.scenarios!r}")
-        return Bench(scenarios, project.participants(), self.k, project.limits(agent))
-
-    def journal(
-        self, project: Project, bench: Bench, loaded: ProjectAgent, files: Files
-    ) -> RunJournal:
-        """The folder of a new run of the agent, created with its specification."""
-        started = datetime.now().astimezone()
-        spec = RunSpec(
-            id=f"{started:%Y-%m-%dT%H-%M-%S}_{secrets.token_hex(2)}",
-            agent=loaded.name,
-            version=loaded.version,
-            user=bench.participants.user.name,
-            judge=bench.participants.judge.name,
-            k=bench.attempts,
-            turn_timeout=self.turn_timeout,
-            claim_threshold=self.claim_threshold,
-            scenarios=bench.scenarios,
-            started=started,
-            files=files,
-            limits=bench.limits,
-        )
-        journal = RunJournal(project.results(), spec)
-        journal.create()  # ponytail: an id clash is an error; draw a new id if it ever happens
-        print(
-            f"{loaded.name}: run {spec.id}, {len(bench.scenarios)} scenarios, "
-            f"{bench.attempts} attempts each"
-        )
-        return journal
-
-    async def smoked(self, bench: Bench, agent: Agent, name: str) -> tuple[Outcome, ...]:
-        print(f"{name}: checking the connection")
-        (outcome,) = await bench.run(agent, MemoryJournal())
+    def smoked(self, outcome: Outcome) -> None:
+        print(f"{outcome.agent}: checking the connection")
         for turn in outcome.transcript.turns:
             match turn.answer.usage:
                 case Usage(input=spent, output=produced):
@@ -256,12 +272,11 @@ class RunCommand(BaseModel):
                 case NoUsage():
                     tokens = ""
             print(f"  agent ({turn.seconds:.1f} s{tokens}): {turn.answer.text[:200]}")
-        match outcome:
-            case Outcome(verdict=Failed(reason=reason)):
+        match outcome.verdict:
+            case Failed(reason=reason):
                 print(f"connection failed: {reason}")
             case _:
                 print("connection works")
-        return (outcome,)
 
 
 class ResumeCommand(BaseModel):
@@ -275,39 +290,53 @@ class ResumeCommand(BaseModel):
             match run.status:
                 case Finished():
                     raise ValueError(f"run {spec.id} is finished; there is nothing to resume")
-            if changes := spec.code_changes(project.files(spec.agent), CONVY):
+            fingerprints = {
+                a.name: project.fingerprint(project.agent_file(a.name)) for a in spec.agents
+            }
+            models_file = project.fingerprint(project.directory / "models.py")
+            if changes := spec.code_changes(fingerprints, models_file, CONVY):
                 raise ValueError(f"run {self.run} cannot resume: {'; '.join(changes)}")
-            loaded = project.agent(spec.agent)  # the project's code runs only after the check above
+            loaded = [project.agent(a.name) for a in spec.agents]
             participants = project.participants()
             if changes := spec.label_changes(
-                loaded.version, participants.user.name, participants.judge.name
+                {a.name: a.version for a in loaded}, participants.user.name, participants.judge.name
             ):
                 raise ValueError(f"run {self.run} cannot resume: {'; '.join(changes)}")
-            limits = project.limits(spec.agent)
+            settings = project.settings()
+            current = tuple(
+                settings.agent_spec(a.name, a.version, a.fingerprint) for a in spec.agents
+            )
+            limits = settings.limits()
         except ValidationError as error:  # settings in the project's files
             Invalid(error).show()
             raise SystemExit(2) from None
         except Exception as error:  # anything else wrong in the run or the project's files
             print(f"error: {error}", file=sys.stderr)
             raise SystemExit(2) from None
-        print(
-            f"{spec.agent}: resuming run {spec.id}, "
-            f"{len(run.done())} of {len(spec.pairs())} attempts recorded"
+        print(f"resuming run {spec.id}: {len(run.done())} of {len(spec.keys())} attempts recorded")
+        for initial, now in zip(spec.agents, current, strict=True):
+            for name, value, before in (
+                ("limit", now.parallel, initial.parallel),
+                ("limit per minute", now.per_minute, initial.per_minute),
+            ):
+                if value != before:
+                    print(
+                        f"{now.name}: the agent's {name} is {value:g}, "
+                        f"the run started with {before:g}; its answer times will mix two loads",
+                        file=sys.stderr,
+                    )
+        if limits != spec.limits or settings.agent_mode != spec.agent_mode:
+            print(
+                "shared limits or agent execution mode changed; "
+                "measurements will mix different loads",
+                file=sys.stderr,
+            )
+        bench = Bench(
+            spec.scenarios, participants, current, spec.k, limits, agent_mode=settings.agent_mode
         )
-        for name, now, then in (
-            ("limit", limits.agent, spec.limits.agent),
-            ("limit per minute", limits.agent_per_minute, spec.limits.agent_per_minute),
-        ):
-            if now != then:
-                print(
-                    f"{spec.agent}: the agent's {name} is {now:g}, the run started with "
-                    f"{then:g}; its answer times will mix two loads",
-                    file=sys.stderr,
-                )
-        bench = Bench(spec.scenarios, participants, spec.k, limits)
-        agent = TimeLimited(loaded.agent, spec.turn_timeout)
+        agents = {a.name: TimeLimited(a.agent, spec.turn_timeout) for a in loaded}
         journal = RunJournal(project.results(), spec)
-        outcomes = Recorded(journal).outcomes(bench, agent, run.done())
+        outcomes = Recorded(journal).outcomes(bench, agents, run.done())
         print(f"results: {journal.folder()}")
         raise SystemExit(int(any(outcome.failed() for outcome in outcomes)))
 
