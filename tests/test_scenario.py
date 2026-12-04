@@ -29,7 +29,7 @@ from convy.fakes import EchoConversation, FakeAgent, FakeJudge, FakeModel, FakeU
 from convy.http import JsonEndpoint, Tls
 from convy.model import ChatCompletionsModel, ModelFailure, Participants
 from convy.runs import Runs
-from convy.scenario import Matching, Outcome, Scenario, Scenarios
+from convy.scenario import Outcome, Scenario, Scenarios
 
 SCENARIO = Scenario(
     id="greet", max_turns=2, instructions="Say hi.", claims=(Requirement("greets"),)
@@ -443,13 +443,6 @@ def test_an_id_repeated_in_another_folder_names_the_file(tmp_path):
         match=re.escape(f"{Path('bank', 'b.yaml')}: another scenario already has the id"),
     ):
         list(Scenarios(tmp_path))
-
-
-def test_matching_keeps_scenarios_by_mask():
-    scenarios = [SCENARIO, Scenario("refund-late", 1, "x", (Requirement("y"),))]
-    assert [s.id for s in Matching(scenarios, "refund-*")] == ["refund-late"]
-    with pytest.raises(ValueError, match="no scenario matches 'nope'"):
-        list(Matching(scenarios, "nope"))
 
 
 def test_yaml_normalizes_plain_and_required_claims(tmp_path):

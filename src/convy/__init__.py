@@ -45,7 +45,7 @@ from convy.env import Env
 from convy.http import HttpFailure, JsonAgent, JsonEndpoint, Tls, TokenPaths
 from convy.model import ChatCompletionsModel, Model, ModelFailure, Participants
 from convy.runs import Run, Runs
-from convy.scenario import Matching, Outcome, Requirement, Scenario, Scenarios, Score
+from convy.scenario import Outcome, Requirement, Scenario, Scenarios, Score
 from convy.tables import (
     AnswerRow,
     AttemptRow,
@@ -83,7 +83,6 @@ __all__ = [
     "JsonEndpoint",
     "Judge",
     "Limits",
-    "Matching",
     "Message",
     "Model",
     "ModelFailure",

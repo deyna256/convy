@@ -28,7 +28,7 @@ def test_run_from_python_example_runs(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def test_running_from_python_is_public_api():
-    names = {"Bench", "Scenario", "Scenarios", "Matching", "Outcome", "Verdict", "NoVerdict"}
+    names = {"Bench", "Scenario", "Scenarios", "Outcome", "Verdict", "NoVerdict"}
     names |= {"Claim", "Failed", "Transcript", "Turn", "Journal", "RunJournal", "RunSpec"}
     names |= {"Files", "Running", "Finished", "Interrupted", "Run", "Runs"}
     names |= {"Requirement", "Score"}
@@ -46,7 +46,7 @@ def test_running_from_python_is_public_api():
 
 
 @pytest.mark.parametrize(
-    "name", ["Reported", "Models", "SimulatedUser", "ChatJudge", "OpenAiModel"]
+    "name", ["Matching", "Reported", "Models", "SimulatedUser", "ChatJudge", "OpenAiModel"]
 )
 def test_removed_public_names_are_absent(name):
     assert name not in convy.__all__

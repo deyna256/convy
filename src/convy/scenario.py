@@ -1,8 +1,7 @@
 """Scenarios, and the attempt in which one is played against an agent."""
 
 import time
-from collections.abc import Iterable, Iterator
-from fnmatch import fnmatch
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
 
@@ -246,16 +245,3 @@ class Scenarios(Struct, frozen=True):
                 raise ValueError(f"{path}: another scenario already has the id {scenario.id!r}")
             seen.add(scenario.id)
             yield scenario
-
-
-class Matching(Struct, frozen=True):
-    """The scenarios whose id matches a mask such as `refund-*`."""
-
-    scenarios: Iterable[Scenario]
-    mask: str
-
-    def __iter__(self) -> Iterator[Scenario]:
-        matching = [s for s in self.scenarios if fnmatch(s.id, self.mask)]
-        if not matching:
-            raise ValueError(f"no scenario matches {self.mask!r}")
-        return iter(matching)

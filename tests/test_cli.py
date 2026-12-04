@@ -130,7 +130,6 @@ def test_a_custom_users_name_goes_into_the_run(project: Path):
     "argv",
     [
         ("run", "nobody", "--smoke"),
-        ("run", "echo", "--scenarios", "nothing*"),
         ("run", "echo", "-k", "0"),
     ],
 )
@@ -138,6 +137,12 @@ def test_a_project_that_cannot_run_exits_with_2(project: Path, argv: tuple[str, 
     (project / "models.py").write_text(FAKE_MODELS)
     assert convy(*argv) == 2
     assert capsys.readouterr().err.startswith("error: ")
+
+
+def test_an_empty_scenario_selection_reports_the_mask_and_starts_no_run(project: Path, capsys):
+    assert convy("run", "echo", "--scenarios", "nothing*") == 2
+    assert capsys.readouterr().err == "error: no scenario matches 'nothing*'\n"
+    assert not (project / "results").exists()
 
 
 def test_an_agent_with_a_body_without_the_message_exits_with_2(project: Path, capsys):

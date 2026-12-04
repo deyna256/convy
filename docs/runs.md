@@ -39,6 +39,9 @@ The project's `models.py` now exports `participants = Participants(user=…, jud
 For Python runs, use `Bench(..., participants=participants)` and read `bench.participants`.
 These names have no compatibility aliases.
 
+The `Matching` wrapper has been removed. The CLI still selects scenarios with `--scenarios`;
+Python callers can filter their scenario collection directly.
+
 ## Stop and resume
 
 Ctrl+C stops a run. convy says how to go on:

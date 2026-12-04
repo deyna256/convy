@@ -6,6 +6,7 @@ import io
 import secrets
 import sys
 from datetime import datetime
+from fnmatch import fnmatch
 from pathlib import Path
 
 from msgspec import Struct
@@ -35,7 +36,7 @@ from convy.fakes import FakeModel, FakeUser, MemoryJournal
 from convy.model import Participants
 from convy.project import Project, ProjectAgent
 from convy.runs import Run, Runs
-from convy.scenario import Matching, Outcome, Requirement, Scenario
+from convy.scenario import Outcome, Requirement, Scenario
 from convy.tables import Tables
 
 SMOKE = Scenario(
@@ -213,7 +214,9 @@ class RunCommand(BaseModel):
             user = FakeUser("Hello! What can you help me with?", "Thank you!")
             judge = ModelJudge(FakeModel('{"claims": [{"pass": true, "reason": "smoke"}]}'))
             return Bench((SMOKE,), Participants(user, judge))
-        scenarios = tuple(Matching(project.scenarios(), self.scenarios))
+        scenarios = tuple(s for s in project.scenarios() if fnmatch(s.id, self.scenarios))
+        if not scenarios:
+            raise ValueError(f"no scenario matches {self.scenarios!r}")
         return Bench(scenarios, project.participants(), self.k, project.limits(agent))
 
     def journal(
