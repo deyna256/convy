@@ -178,16 +178,7 @@ Keep shared documentation in Markdown. Distinguish planned behaviour from what t
 | [docs/](docs/) | how to use convy: agents, scenarios, runs, results, Python |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | how the code is laid out and the rules it keeps |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | how to propose, make and review a change |
-| [docs/decisions/](docs/decisions/) | why the main choices were made |
 | [CHANGELOG.md](CHANGELOG.md) | what changed in each release, built from `changelog.d/` |
-
-Use short ADRs in `docs/decisions/` for significant decisions: status, context, decision, and
-alternatives with consequences. Include sources when they explain the choice. This follows
-[Nygard's ADR guidance](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions).
-
-New decisions are **Proposed** until agreed. **Accepted** does not mean implemented. Update decisions to
-match the agreed design. Remove obsolete records and fix their references; do not maintain an archive of
-superseded designs. Git retains the history. Do not renumber surviving ADRs to fill gaps.
 
 Update affected docs and links in the same change. Give each rule one home; other docs and LLM
 instructions should link there rather than copy it.

@@ -70,6 +70,8 @@ For flat tables, CSV and JSON Lines, see [Results as data](results.md).
 Replace `Echo()` with your agent and the fakes with your [user](users.md) and [judge](judge.md).
 Use `Bench(..., patience=Patience(seconds=300))` to change the default 120-second retry budget
 for busy services. `RunJournal.play` raises `RunInUse` if another process holds the run lock.
+When calling `RunJournal.play` directly, ensure the `Bench` uses the scenarios and settings
+recorded in the journal's `RunSpec`.
 
 ## Score a verdict
 

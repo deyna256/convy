@@ -80,11 +80,11 @@ keep mutable state. Each bench run gets its own limiters.
 `Run` holds the recorded specification, status and outcomes. `Runs` reads these records without
 changing the files. `Tables` exposes the same observations as seven related tables. The journal
 format and export columns are public contracts. Users choose how to analyze and present them.
-[Run format](docs/decisions/0005-runs.md) · [Export columns](docs/results.md)
+[Run format](docs/runs.md#run-format-compatibility) · [Export columns](docs/results.md#tables)
 
-`Scenario.score` applies the required-claim rule and claim threshold for CLI progress, the
-pass-rate threshold. Journals and exports keep the judge's
-original decisions. [Scoring rules](docs/scenarios.md#passing-an-attempt)
+`Scenario.score` applies the required-claim rule and claim threshold for CLI progress and the
+pass-rate threshold. Journals and exports keep the judge's original decisions.
+[Scoring rules](docs/scenarios.md#passing-an-attempt)
 
 ## Concurrency and retries
 
@@ -97,8 +97,8 @@ request scheduling.
 A service raises `Busy` when it refused a request before processing it. The HTTP adapter does
 this for 429 and 503. `Places` retries eligible requests within the participant's patience
 budget and reduces concurrency after a refusal. A read timeout can occur after the service
-acted, so convy treats it as a failure. [Limits](docs/decisions/0007-participant-limits.md) ·
-[Retries](docs/decisions/0008-busy-services.md) · [Requests per minute](docs/decisions/0009-requests-per-minute.md)
+acted, so convy treats it as a failure.
+[Request limits](docs/runs.md#how-much-runs-at-once) · [Retry budget](docs/python.md)
 
 `RunJournal.play` takes a nonblocking lock on `run.lock` where the filesystem supports it.
 If another process holds it, the CLI reports `RunInUse`. The OS releases the lock when the
@@ -127,4 +127,4 @@ Use `SecretStr` for API keys. Report settings errors by field and message, and o
 strings from diagnostics. Save user and judge names in the journal. Consumers must treat agent
 replies as untrusted text when building reports. [Security policy](SECURITY.md)
 
-Adding a runtime dependency requires an [architecture decision](docs/decisions/0004-dependencies.md).
+Keep runtime dependencies minimal and explain additions in the change description.

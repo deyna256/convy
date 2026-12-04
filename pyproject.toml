@@ -30,7 +30,7 @@ dependencies = [
     "httpx2>=2.13.1",
     "msgspec>=0.22.0",
     "pydantic-settings>=2.15.0",
-    # Alpha: pinned below the next minor version, see docs/decisions/0004-dependencies.md.
+    # Alpha: exclude untested minor releases.
     "yamlrocks>=0.6.1,<0.8",
 ]
 

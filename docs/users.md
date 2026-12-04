@@ -81,5 +81,3 @@ also leaves the attempt without a verdict.
 
 For tests, `convy.fakes.FakeUser` accepts strings, `Message`, `UserFinished`, `ModelFailure` and
 `Busy` steps. It needs no knowledge of the built-in user's stop marker.
-
-The contract and its scope are recorded in [decision 15](decisions/0015-user-interface.md).

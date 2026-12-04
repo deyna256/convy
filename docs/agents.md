@@ -254,8 +254,8 @@ return Answer(
 - `usage`, `sent` and `received` are optional. `Reported("")` is text that was empty, such as a
   search that found nothing; `NotReported()`, the default, is text you did not give.
 - convy stores the steps as you give them without reconciling their time or tokens with the
-  answer; see [why](decisions/0010-answer-steps.md). An invalid call kind, a call without a name
-  or a time zone, or seconds below 0 fails the turn as an agent error.
+  answer: calls may overlap or be missing, and their clock is the agent's. An invalid call kind,
+  a call without a name or a time zone, or seconds below 0 fails the turn as an agent error.
 
 `Answer.steps_complete` defaults to `False`: steps may be partial or absent. Set it to `True`
 only when `steps` lists every call made for that answer, including model calls and every tool

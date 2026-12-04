@@ -16,7 +16,7 @@ models = Models(
 `ChatJudge` sends the dialogue text and claims to a chat model. It asks for a yes/no decision
 and a reason for each claim. A custom Python judge receives a
 `Transcript` with the answer steps removed. It can still read turn durations and reported usage.
-See [Answer steps](decisions/0010-answer-steps.md).
+See [Answer steps](agents.md#steps).
 
 ## Your own judge
 

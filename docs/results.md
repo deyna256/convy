@@ -151,7 +151,7 @@ Spreadsheet software may interpret a cell starting with `=`, `+`, `-` or `@` as 
 
 convy may add columns. A rename or removal is a breaking change documented in the changelog.
 If you used ordered claim scales, remove references to `claims.grades`, `claims.threshold` and
-`decisions.grade`. Current exports contain yes/no decisions. See [the table format decision](decisions/0011-run-as-data.md).
+`decisions.grade`. Current exports contain yes/no decisions; see [Tables](#tables).
 
 The current export no longer includes `runs.trust` or `decisions.confidence`. Update consumers
 that used these columns. Token breakdowns and answer steps keep their existing columns.
