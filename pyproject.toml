@@ -27,9 +27,9 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "httpx2>=2.13.1",
-    "msgspec>=0.22.0",
-    "pydantic-settings>=2.15.0",
+    "httpx2>=2.17.0",
+    "msgspec>=0.23.0",
+    "pydantic-settings>=2.16.3",
     # Alpha: exclude untested minor releases.
     "yamlrocks>=0.6.1,<0.8",
 ]
@@ -45,21 +45,21 @@ Changelog = "https://github.com/deyna256/convy/blob/main/CHANGELOG.md"
 Issues = "https://github.com/deyna256/convy/issues"
 
 [build-system]
-requires = ["uv_build>=0.13.0,<0.14.0"]
+requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
     "looptime>=0.9",
     "pytest>=9.1.1",
-    "pytest-asyncio>=1.4.0",
+    "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",
     "pytest-timeout>=2.4.0",
-    "ruff>=0.16.10",
+    "ruff>=0.17.6",
     "time-machine>=3.5.1",
     "towncrier>=26.9.0",
     "trustme>=1.2.1",
-    "ty>=0.0.84",
+    "ty>=0.0.115",
 ]
 
 [tool.pytest.ini_options]
