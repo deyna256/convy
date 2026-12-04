@@ -1,7 +1,7 @@
 [project]
 name = "convy"
 version = "0.6.0"
-description = "Conversation tests for AI agents: a simulated user talks to your agent through its API, a judge checks every claim, and convy reports pass rate, tokens, time and what changed between builds."
+description = "Test conversational AI agents with your own users and judges. Save dialogues, decisions and resource usage for your own analysis."
 keywords = [
     "llm", "agents", "ai-agents", "evaluation", "llm-evaluation", "agent-evaluation", "testing",
     "conversational-ai", "chatbot-testing", "simulated-user", "llm-as-a-judge", "benchmark",
