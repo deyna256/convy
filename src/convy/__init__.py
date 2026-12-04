@@ -28,14 +28,14 @@ from convy.bench import (
 )
 from convy.busy import Busy, Patience, Places
 from convy.dialog import (
-    ChatJudge,
     Claim,
     Failed,
     Judge,
+    ModelJudge,
+    ModelUser,
     NoReason,
     NoVerdict,
     Reason,
-    SimulatedUser,
     Transcript,
     Turn,
     User,
@@ -44,7 +44,7 @@ from convy.dialog import (
 )
 from convy.env import Env
 from convy.http import HttpFailure, JsonAgent, JsonEndpoint, Tls, TokenPaths
-from convy.model import Model, ModelFailure, Models, OpenAiModel
+from convy.model import ChatCompletionsModel, Model, ModelFailure, Participants
 from convy.runs import Run, Runs
 from convy.scenario import Matching, Outcome, Requirement, Scenario, Scenarios, Score
 from convy.tables import (
@@ -68,7 +68,7 @@ __all__ = [
     "Bench",
     "Busy",
     "Call",
-    "ChatJudge",
+    "ChatCompletionsModel",
     "Claim",
     "ClaimRow",
     "Conversation",
@@ -88,13 +88,14 @@ __all__ = [
     "Message",
     "Model",
     "ModelFailure",
-    "Models",
+    "ModelJudge",
+    "ModelUser",
     "NoReason",
     "NoUsage",
     "NoVerdict",
     "NotReported",
-    "OpenAiModel",
     "Outcome",
+    "Participants",
     "Patience",
     "Places",
     "Reason",
@@ -111,7 +112,6 @@ __all__ = [
     "ScenarioRow",
     "Scenarios",
     "Score",
-    "SimulatedUser",
     "StepRow",
     "Table",
     "Tables",

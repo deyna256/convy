@@ -101,7 +101,7 @@ On a busy turn, convy retries and reduces the number of concurrent conversations
 retry budget is two minutes from the first refusal. Waiting between tries adds nothing to
 the reported answer time or the turn timeout. If the agent stays busy, the attempt gets no
 verdict and is excluded from the pass rate. Custom users, models and judges can also raise `Busy`.
-`JsonAgent` and `OpenAiModel` do this automatically for HTTP 429 and 503.
+`JsonAgent` and `ChatCompletionsModel` do this automatically for HTTP 429 and 503.
 
 ## A client without async
 

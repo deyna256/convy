@@ -1,10 +1,10 @@
-"""The models that play the user and judge the dialogue."""
+"""The participants that play the user and judge the dialogue."""
 
-from convy import ChatJudge, Models, OpenAiModel, SimulatedUser
+from convy import ModelJudge, Participants, ChatCompletionsModel, ModelUser
 
 from gateway import MODEL, gateway
 
-models = Models(
-    user=SimulatedUser(OpenAiModel(gateway, MODEL)),
-    judge=ChatJudge(OpenAiModel(gateway, MODEL)),
+participants = Participants(
+    user=ModelUser(ChatCompletionsModel(gateway, MODEL)),
+    judge=ModelJudge(ChatCompletionsModel(gateway, MODEL)),
 )

@@ -26,6 +26,14 @@ version, remove `trust` from run settings and return judge decisions as `Claim(p
 Format 9 runs retain their original confidence-based scores in their saved HTML reports;
 this version does not reinterpret or resume them.
 
+## Python names and project configuration
+
+The built-in implementations are now `ModelUser`, `ModelJudge` and `ChatCompletionsModel`,
+replacing `SimulatedUser`, `ChatJudge` and `OpenAiModel`. Replace `Models` with `Participants`.
+The project's `models.py` now exports `participants = Participants(user=…, judge=…)`.
+For Python runs, use `Bench(..., participants=participants)` and read `bench.participants`.
+These names have no compatibility aliases.
+
 ## Stop and resume
 
 Ctrl+C stops a run. convy says how to go on:

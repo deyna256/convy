@@ -10,7 +10,7 @@ import pytest
 from convy import Requirement, Tables
 from convy.bench import Limits, Running, RunSpec
 from convy.fakes import Echo
-from convy.model import Models
+from convy.model import Participants
 from convy.project import Project
 from convy.runs import Run
 from convy.scenario import Scenario
@@ -50,7 +50,7 @@ def test_init_skips_compiled_files(tmp_path: Path):
 
 def test_files_are_fingerprinted_to_tell_a_change(tmp_path: Path):
     write(tmp_path / "agents" / "bot.py", "agent = 1\n")
-    write(tmp_path / "models.py", "models = 1\n")
+    write(tmp_path / "models.py", "participants = 1\n")
     before = Project(tmp_path).files("bot")
     assert len(before.agent) == len(before.models) == 64
     write(tmp_path / "agents" / "bot.py", "agent = 2\n")
@@ -111,26 +111,26 @@ def test_a_name_with_dot_dot_inside_still_loads(tmp_path: Path):
     assert Project(tmp_path).agent("my..bot").agent == Echo()
 
 
-def test_models_come_from_models_py(tmp_path: Path):
+def test_participants_come_from_models_py(tmp_path: Path):
     write(
         tmp_path / "models.py",
-        "from convy import Models\nfrom convy.fakes import FakeJudge, FakeUser\n"
-        "models = Models(user=FakeUser('hi'), judge=FakeJudge(()))\n",
+        "from convy import Participants\nfrom convy.fakes import FakeJudge, FakeUser\n"
+        "participants = Participants(user=FakeUser('hi'), judge=FakeJudge(()))\n",
     )
-    assert isinstance(Project(tmp_path).models(), Models)
-    write(tmp_path / "models.py", "models = 1\n")
-    with pytest.raises(ValueError, match="expected `models = Models"):
-        Project(tmp_path).models()
+    assert isinstance(Project(tmp_path).participants(), Participants)
+    write(tmp_path / "models.py", "participants = 1\n")
+    with pytest.raises(ValueError, match="expected `participants = Participants"):
+        Project(tmp_path).participants()
 
 
 def test_a_model_given_as_the_judge_is_named(tmp_path: Path):
     write(
         tmp_path / "models.py",
-        "from convy import Models\nfrom convy.fakes import FakeModel, FakeUser\n"
-        "models = Models(user=FakeUser('hi'), judge=FakeModel('{}'))\n",
+        "from convy import Participants\nfrom convy.fakes import FakeModel, FakeUser\n"
+        "participants = Participants(user=FakeUser('hi'), judge=FakeModel('{}'))\n",
     )
-    with pytest.raises(ValueError, match=r"expected a judge, such as judge=ChatJudge\(model\)"):
-        Project(tmp_path).models()
+    with pytest.raises(ValueError, match=r"expected a judge, such as judge=ModelJudge\(model\)"):
+        Project(tmp_path).participants()
 
 
 @pytest.mark.parametrize(
@@ -144,25 +144,25 @@ def test_a_model_given_as_the_judge_is_named(tmp_path: Path):
 def test_an_invalid_user_is_rejected(tmp_path: Path, user: str):
     write(
         tmp_path / "models.py",
-        "from convy import Models\nfrom convy.fakes import FakeJudge, FakeModel\n"
-        f"models = Models(user={user}, judge=FakeJudge(()))\n",
+        "from convy import Participants\nfrom convy.fakes import FakeJudge, FakeModel\n"
+        f"participants = Participants(user={user}, judge=FakeJudge(()))\n",
     )
-    with pytest.raises(ValueError, match=r"models.py: expected a user.*SimulatedUser\(model\)"):
-        Project(tmp_path).models()
+    with pytest.raises(ValueError, match=r"models.py: expected a user.*ModelUser\(model\)"):
+        Project(tmp_path).participants()
 
 
 def test_a_custom_user_loads_through_its_public_contract(tmp_path: Path):
     write(
         tmp_path / "models.py",
-        "from convy import Models, UserFinished\n"
+        "from convy import Participants, UserFinished\n"
         "from convy.fakes import FakeJudge\n"
         "class Custom:\n"
         "    name = 'custom'\n"
         "    async def next(self, transcript, instructions):\n"
         "        return UserFinished()\n"
-        "models = Models(user=Custom(), judge=FakeJudge(()))\n",
+        "participants = Participants(user=Custom(), judge=FakeJudge(()))\n",
     )
-    assert Project(tmp_path).models().user.name == "custom"
+    assert Project(tmp_path).participants().user.name == "custom"
 
 
 def test_project_files_import_a_module_of_the_project(

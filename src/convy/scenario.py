@@ -13,7 +13,7 @@ from msgspec import Struct, field
 from convy.agent import Agent, AgentFailure, Answer, Conversation, Message
 from convy.busy import Busy, Places
 from convy.dialog import (
-    Checked,
+    CheckedJudge,
     Failed,
     NoVerdict,
     Transcript,
@@ -22,7 +22,7 @@ from convy.dialog import (
     UserFinished,
     Verdict,
 )
-from convy.model import ModelFailure, Models
+from convy.model import ModelFailure, Participants
 
 type Stop = Literal["user_stop", "max_turns", "agent_failure", "agent_busy", "model_failure"]
 
@@ -97,14 +97,16 @@ class Scenario(Struct, frozen=True, forbid_unknown_fields=True):
             threshold=threshold,
         )
 
-    async def outcome(self, agent: Agent, models: Models, attempt: int, places: Places) -> Outcome:
+    async def outcome(
+        self, agent: Agent, participants: Participants, attempt: int, places: Places
+    ) -> Outcome:
         """Play the scenario once against the agent, whose `places` wait for its busy service."""
         transcript = Transcript()
         stop: Stop = "max_turns"
         try:
             async with agent.conversation() as conversation:
                 for _ in range(self.max_turns):
-                    match await self.next(models.user, transcript):
+                    match await self.next(participants.user, transcript):
                         case UserFinished():
                             stop = "user_stop"
                             break
@@ -122,7 +124,7 @@ class Scenario(Struct, frozen=True, forbid_unknown_fields=True):
         except Exception as error:  # opening or closing the conversation is the agent's code too
             return self.failed(attempt, transcript, self.agent_error(error))
         try:
-            decided = await Checked(models.judge).decide(
+            decided = await CheckedJudge(participants.judge).decide(
                 transcript, tuple(claim.text for claim in self.claims)
             )
         except ModelFailure as failure:

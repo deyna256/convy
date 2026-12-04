@@ -15,7 +15,7 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 
 from convy.agent import Agent
 from convy.bench import Files, Limits
-from convy.model import Models
+from convy.model import Participants
 from convy.scenario import Scenarios
 from convy.tables import Tables
 
@@ -24,7 +24,7 @@ RENAMED = {"env.example": ".env.example", "gitignore": ".gitignore"}
 COMPILED = "__pycache__"  # pip compiles the installed template; a project does not need it
 
 
-type Places = Annotated[int, Meta(ge=1)]  # how much a participant does at once
+type Concurrency = Annotated[int, Meta(ge=1)]  # how much a participant does at once
 type PerMinute = Annotated[float, Meta(ge=0)]  # how many requests it sends per minute; 0: any
 
 
@@ -32,7 +32,7 @@ class AgentSettings(Struct, frozen=True, forbid_unknown_fields=True):
     """An agent's own table, `[tool.convy.agents.<agent>]`: each limit given there instead of the
     project's."""
 
-    parallel: Places | UnsetType = UNSET
+    parallel: Concurrency | UnsetType = UNSET
     per_minute: PerMinute | UnsetType = UNSET
 
 
@@ -40,9 +40,9 @@ class Settings(Struct, frozen=True, forbid_unknown_fields=True):
     """The project's settings, as `[tool.convy]` holds them: how much each participant does at
     once and per minute, and an agent's own limits."""
 
-    agent_parallel: Places = 4
-    user_parallel: Places = 4
-    judge_parallel: Places = 4
+    agent_parallel: Concurrency = 4
+    user_parallel: Concurrency = 4
+    judge_parallel: Concurrency = 4
     agent_per_minute: PerMinute = 0
     user_per_minute: PerMinute = 0
     judge_per_minute: PerMinute = 0
@@ -123,10 +123,10 @@ class Project(Struct, frozen=True):
 
     directory: Path
 
-    def models(self) -> Models:
-        found = getattr(self.module(self.directory / "models.py"), "models", None)
-        if not isinstance(found, Models):
-            raise ValueError("models.py: expected `models = Models(user=…, judge=…)`")
+    def participants(self) -> Participants:
+        found = getattr(self.module(self.directory / "models.py"), "participants", None)
+        if not isinstance(found, Participants):
+            raise ValueError("models.py: expected `participants = Participants(user=…, judge=…)`")
         user = found.user
         if (
             not isinstance(getattr(user, "name", None), str)
@@ -134,7 +134,7 @@ class Project(Struct, frozen=True):
             or not callable(getattr(user, "next", None))
         ):
             raise ValueError(
-                "models.py: expected a user, such as user=SimulatedUser(model), "
+                "models.py: expected a user, such as user=ModelUser(model), "
                 "with a nonempty `name` and a `next` method"
             )
         judge = found.judge
@@ -142,7 +142,7 @@ class Project(Struct, frozen=True):
             getattr(judge, "decide", None)
         ):
             raise ValueError(
-                "models.py: expected a judge, such as judge=ChatJudge(model), "
+                "models.py: expected a judge, such as judge=ModelJudge(model), "
                 "with a `name` and a `decide` method"
             )
         return found

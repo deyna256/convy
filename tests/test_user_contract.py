@@ -4,22 +4,22 @@ import pytest
 
 from convy.agent import Message
 from convy.busy import Busy, Patience, Places
-from convy.dialog import PatientUser, SimulatedUser, Transcript, User, UserFinished
+from convy.dialog import ModelUser, PatientUser, Transcript, User, UserFinished
 from convy.fakes import FakeModel, FakeUser
 from convy.model import ModelFailure
 
 USERS = {
-    "SimulatedUser": lambda: SimulatedUser(FakeModel("hi")),
+    "ModelUser": lambda: ModelUser(FakeModel("hi")),
     "FakeUser": lambda: FakeUser("hi"),
     "PatientUser": lambda: PatientUser(FakeUser("hi"), Places(1, Patience())),
 }
 FAILING = {
-    "SimulatedUser": lambda: SimulatedUser(FakeModel(ModelFailure("down"))),
+    "ModelUser": lambda: ModelUser(FakeModel(ModelFailure("down"))),
     "FakeUser": lambda: FakeUser(ModelFailure("down")),
     "PatientUser": lambda: PatientUser(FakeUser(ModelFailure("down")), Places(1, Patience())),
 }
 BUSY = {
-    "SimulatedUser": lambda: SimulatedUser(FakeModel(Busy("slow down"))),
+    "ModelUser": lambda: ModelUser(FakeModel(Busy("slow down"))),
     "FakeUser": lambda: FakeUser(Busy("slow down")),
     "PatientUser": lambda: PatientUser(FakeUser(Busy("slow down")), Places(1, Patience(seconds=0))),
 }
@@ -33,7 +33,7 @@ async def test_next_is_a_message_and_name_is_set(make):
 
 
 FINISHING = {
-    "SimulatedUser": lambda: SimulatedUser(FakeModel("###STOP###")),
+    "ModelUser": lambda: ModelUser(FakeModel("###STOP###")),
     "FakeUser": lambda: FakeUser(UserFinished()),
     "PatientUser": lambda: PatientUser(FakeUser(UserFinished()), Places(1, Patience())),
 }

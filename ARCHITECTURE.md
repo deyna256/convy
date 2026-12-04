@@ -8,7 +8,7 @@ closes, a judge checks each claim against the dialogue.
 
 ```text
 convy run → RunJournal.play → Bench.run → Scenario.outcome
-                                              ├─ SimulatedUser ⇄ Conversation
+                                              ├─ ModelUser ⇄ Conversation
                                               └─ Judge
 ```
 
@@ -115,7 +115,7 @@ process exits. If a running attempt is interrupted, the journal keeps completed 
 | The CLI could not load the project or resume the requested run | Report the error and exit with code 2. |
 
 Catch exceptions at the boundary that knows whose code failed. `Scenario` handles agent errors and
-validates user results, and `Checked` handles errors from the judge. The CLI handles errors while
+validates user results, and `CheckedJudge` handles errors from the judge. The CLI handles errors while
 loading project code.
 
 ## Project code and secrets

@@ -6,26 +6,28 @@ import pytest
 from convy.busy import Busy
 from convy.fakes import FakeModel
 from convy.http import JsonEndpoint
-from convy.model import Model, ModelFailure, OpenAiModel
+from convy.model import ChatCompletionsModel, Model, ModelFailure
 
 CHAT = {"choices": [{"message": {"content": "hi"}}]}
 
 
-def open_ai(status: int = 200) -> OpenAiModel:
+def chat_completions(status: int = 200) -> ChatCompletionsModel:
     service = httpx2.MockTransport(lambda request: httpx2.Response(status, json=CHAT))
-    return OpenAiModel(JsonEndpoint("https://llm.test/chat/completions", transport=service), "gpt")
+    return ChatCompletionsModel(
+        JsonEndpoint("https://llm.test/chat/completions", transport=service), "gpt"
+    )
 
 
 MODELS = {
-    "OpenAiModel": open_ai,
+    "ChatCompletionsModel": chat_completions,
     "FakeModel": lambda: FakeModel("hi"),
 }
 FAILING = {
-    "OpenAiModel": lambda: open_ai(status=401),
+    "ChatCompletionsModel": lambda: chat_completions(status=401),
     "FakeModel": lambda: FakeModel(ModelFailure("down")),
 }
 BUSY = {
-    "OpenAiModel": lambda: open_ai(status=429),
+    "ChatCompletionsModel": lambda: chat_completions(status=429),
     "FakeModel": lambda: FakeModel(Busy("slow down", 1)),
 }
 

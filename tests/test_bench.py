@@ -27,8 +27,8 @@ from convy.bench import (
 )
 from convy.busy import Busy, Patience
 from convy.dialog import (
-    ChatJudge,
     Claim,
+    ModelJudge,
     NoReason,
     NoVerdict,
     Reason,
@@ -37,10 +37,12 @@ from convy.dialog import (
     Verdict,
 )
 from convy.fakes import FakeAgent, FakeJudge, FakeModel, FakeUser, MemoryJournal
-from convy.model import Models
+from convy.model import Participants
 from convy.scenario import Outcome, Scenario
 
-MODELS = Models(user=FakeUser("hi"), judge=ChatJudge(FakeModel('{"claims": [{"pass": true}]}')))
+PARTICIPANTS = Participants(
+    user=FakeUser("hi"), judge=ModelJudge(FakeModel('{"claims": [{"pass": true}]}'))
+)
 SCENARIOS = tuple(Scenario(name, 1, "Say hi.", (Requirement("greets"),)) for name in ("a", "b"))
 STARTED = datetime(2026, 10, 6, 14, 5, tzinfo=UTC)
 SPEC = RunSpec(
@@ -58,7 +60,7 @@ SPEC = RunSpec(
 
 async def test_every_scenario_is_played_attempts_times():
     journal = MemoryJournal()
-    outcomes = await Bench(SCENARIOS, MODELS, attempts=3).run(FakeAgent("hello"), journal)
+    outcomes = await Bench(SCENARIOS, PARTICIPANTS, attempts=3).run(FakeAgent("hello"), journal)
     assert [(o.scenario, o.attempt) for o in outcomes] == [
         ("a", 1),
         ("a", 2),
@@ -75,7 +77,7 @@ async def test_each_participant_does_at_most_its_limit_at_once():
     user = FakeUser("hi", delay=0.01)
     judge = FakeJudge((Claim(True, NoReason()),), delay=0.01)
     limits = Limits(agent=3, user=2, judge=1)
-    await Bench(SCENARIOS, Models(user, judge), 4, limits).run(agent, MemoryJournal())
+    await Bench(SCENARIOS, Participants(user, judge), 4, limits).run(agent, MemoryJournal())
     assert agent.opened == 8
     assert (agent.peak, user.peak, judge.peak) == (3, 2, 1)
 
@@ -91,7 +93,7 @@ async def test_the_judge_does_not_hold_the_agent_place():
     """With one conversation at a time and a slow judge, the next conversation opens while the
     judge decides the last one, so all four decisions are under way at once."""
     judge = FakeJudge((Claim(True, NoReason()),), delay=0.1)
-    bench = Bench(SCENARIOS, Models(FakeUser("hi"), judge), 2, Limits(agent=1))
+    bench = Bench(SCENARIOS, Participants(FakeUser("hi"), judge), 2, Limits(agent=1))
     await bench.run(FakeAgent("hello"), MemoryJournal())
     assert judge.peak == 4
 
@@ -99,7 +101,7 @@ async def test_the_judge_does_not_hold_the_agent_place():
 async def test_waiting_for_a_place_is_not_answer_time():
     """Six answers of 0.05 s, one conversation at a time: a wait counted in would make the last
     answers take 0.1 s to 0.3 s."""
-    bench = Bench(SCENARIOS, MODELS, 3, Limits(agent=1))
+    bench = Bench(SCENARIOS, PARTICIPANTS, 3, Limits(agent=1))
     outcomes = await bench.run(FakeAgent("hello", delay=0.05), MemoryJournal())
     assert max(turn.seconds for o in outcomes for turn in o.transcript.turns) < 0.2
 
@@ -108,13 +110,13 @@ async def test_waiting_for_a_place_is_not_against_the_time_limit():
     """Each answer fits its 0.15 s limit; the wait for the one place, up to 0.25 s, must not
     count against it."""
     agent = TimeLimited(FakeAgent("hello", delay=0.05), 0.15)
-    outcomes = await Bench(SCENARIOS, MODELS, 3, Limits(agent=1)).run(agent, MemoryJournal())
+    outcomes = await Bench(SCENARIOS, PARTICIPANTS, 3, Limits(agent=1)).run(agent, MemoryJournal())
     assert [o.stop for o in outcomes] == ["max_turns"] * 6
 
 
 async def test_a_failed_attempt_does_not_stop_the_others():
     agent = FakeAgent(AgentFailure("down"))
-    outcomes = await Bench(SCENARIOS, MODELS, attempts=2).run(agent, MemoryJournal())
+    outcomes = await Bench(SCENARIOS, PARTICIPANTS, attempts=2).run(agent, MemoryJournal())
     assert [o.stop for o in outcomes] == ["agent_failure"] * 4
 
 
@@ -122,15 +124,15 @@ async def test_every_participant_waits_for_its_busy_service():
     user = FakeUser(Busy("429", 0.05), "hi")
     judge = FakeJudge(Busy("429", 0.05), (Claim(True, NoReason()),))
     agent = FakeAgent(Busy("429", 0.05), "hello")
-    bench = Bench(SCENARIOS, Models(user, judge), patience=Patience(first=0.01))
+    bench = Bench(SCENARIOS, Participants(user, judge), patience=Patience(first=0.01))
     outcomes = await bench.run(agent, MemoryJournal())
     assert [o.stop for o in outcomes] == ["max_turns"] * 2
     assert all(isinstance(o.verdict, Verdict) for o in outcomes)
 
 
 async def test_a_user_who_stays_busy_leaves_no_verdict():
-    models = Models(FakeUser(Busy("429")), FakeJudge((Claim(True),)))
-    bench = Bench(SCENARIOS, models, patience=Patience(seconds=0))
+    participants = Participants(FakeUser(Busy("429")), FakeJudge((Claim(True),)))
+    bench = Bench(SCENARIOS, participants, patience=Patience(seconds=0))
     outcomes = await bench.run(FakeAgent("hello"), MemoryJournal())
     assert [o.stop for o in outcomes] == ["model_failure"] * 2
     assert all(isinstance(o.verdict, NoVerdict) for o in outcomes)
@@ -148,8 +150,8 @@ class Replayed:
 
 async def test_a_transcript_driven_user_replays_each_concurrent_attempt():
     scenario = Scenario("replay", 4, "Follow the script", (Requirement("works"),))
-    models = Models(Replayed(), FakeJudge((Claim(True),)))
-    outcomes = await Bench((scenario,), models, 5).run(FakeAgent("hello"), MemoryJournal())
+    participants = Participants(Replayed(), FakeJudge((Claim(True),)))
+    outcomes = await Bench((scenario,), participants, 5).run(FakeAgent("hello"), MemoryJournal())
     assert [o.stop for o in outcomes] == ["user_stop"] * 5
     assert all(
         [turn.message.text for turn in outcome.transcript.turns] == ["first", "second"]
@@ -193,7 +195,7 @@ class CrowdedConversation:
 
 async def test_a_busy_agent_service_gets_fewer_conversations_at_once():
     agent = Crowded()
-    bench = Bench(SCENARIOS, MODELS, 6, Limits(agent=4), Patience(first=0.01))
+    bench = Bench(SCENARIOS, PARTICIPANTS, 6, Limits(agent=4), Patience(first=0.01))
     outcomes = await bench.run(agent, MemoryJournal())
     assert [o.stop for o in outcomes] == ["max_turns"] * 12
     # Without fewer places, the fifth would open as soon as one of the four closed.
@@ -245,15 +247,15 @@ async def test_a_participant_keeps_to_its_limit_per_minute(participant: str):
     """Only one participant is limited, so the others do not space its requests for it."""
     clocks = {"agent": ClockedAgent(), "user": ClockedUser(), "judge": ClockedJudge()}
     limits = Limits(**{f"{participant}_per_minute": 60})  # one request a second
-    models = Models(clocks["user"], clocks["judge"])
-    await Bench(SCENARIOS, models, 2, limits).run(clocks["agent"], MemoryJournal())
+    participants = Participants(clocks["user"], clocks["judge"])
+    await Bench(SCENARIOS, participants, 2, limits).run(clocks["agent"], MemoryJournal())
     gaps = clocks[participant].gaps()
     assert gaps == pytest.approx([1, 1, 1])
 
 
 def test_a_bench_rejects_fewer_than_one_attempt():
     with pytest.raises(ValueError, match="attempts must be at least 1, got 0"):
-        Bench(SCENARIOS, MODELS, attempts=0)
+        Bench(SCENARIOS, PARTICIPANTS, attempts=0)
 
 
 @pytest.mark.parametrize("name", ["agent", "user", "judge"])
@@ -283,7 +285,7 @@ def lines(journal: RunJournal) -> list[bytes]:
 
 
 async def test_only_the_attempts_not_done_are_played():
-    outcomes = await Bench(SCENARIOS, MODELS, attempts=2).run(
+    outcomes = await Bench(SCENARIOS, PARTICIPANTS, attempts=2).run(
         FakeAgent("hello"), MemoryJournal(), done=frozenset({("a", 1), ("b", 2)})
     )
     assert [(o.scenario, o.attempt) for o in outcomes] == [("a", 2), ("b", 1)]
@@ -328,7 +330,7 @@ def test_an_attempt_after_a_line_cut_short_starts_on_a_new_line(tmp_path):
 async def test_a_played_run_is_finished(tmp_path):
     journal = RunJournal(tmp_path, SPEC)
     journal.create()
-    outcomes = await journal.play(Bench(SCENARIOS, MODELS, 2), FakeAgent("hello"), journal)
+    outcomes = await journal.play(Bench(SCENARIOS, PARTICIPANTS, 2), FakeAgent("hello"), journal)
     assert len(outcomes) == len(lines(journal)) == 4
     assert isinstance(status(journal), Finished)
 
@@ -345,7 +347,7 @@ async def test_a_run_stopped_by_an_error_is_interrupted_and_keeps_its_attempts(t
     journal.create()
     journal.record(outcome(NoVerdict("down")))
     with pytest.raises(ExceptionGroup):
-        await journal.play(Bench(SCENARIOS, MODELS), FakeAgent("hello"), Broken())
+        await journal.play(Bench(SCENARIOS, PARTICIPANTS), FakeAgent("hello"), Broken())
     assert isinstance(status(journal), Interrupted)
     assert len(lines(journal)) == 1
 
@@ -354,7 +356,7 @@ async def test_a_cancelled_run_is_interrupted(tmp_path):
     journal = RunJournal(tmp_path, SPEC)
     journal.create()
     playing = asyncio.create_task(
-        journal.play(Bench(SCENARIOS, MODELS), FakeAgent("hello", delay=10), journal)
+        journal.play(Bench(SCENARIOS, PARTICIPANTS), FakeAgent("hello", delay=10), journal)
     )
     await asyncio.sleep(0.01)
     playing.cancel()  # what asyncio.run does on Ctrl+C
@@ -370,7 +372,7 @@ async def test_a_run_another_process_plays_is_not_played_or_written(tmp_path):
     journal.record(outcome(NoVerdict("down")))
     agent = FakeAgent("hello")
     with journal.held(), pytest.raises(RunInUse, match="is being played by another process"):
-        await journal.play(Bench(SCENARIOS, MODELS), agent, journal)
+        await journal.play(Bench(SCENARIOS, PARTICIPANTS), agent, journal)
     assert agent.opened == 0
     assert status(journal) == Interrupted(STARTED)
     assert len(lines(journal)) == 1
@@ -415,7 +417,7 @@ async def test_a_run_whose_process_died_is_played(tmp_path):
         except RunInUse:
             assert time.monotonic() < deadline, "the lock outlived its process"
             time.sleep(0.05)
-    await journal.play(Bench(SCENARIOS, MODELS, 2), FakeAgent("hello"), journal)
+    await journal.play(Bench(SCENARIOS, PARTICIPANTS, 2), FakeAgent("hello"), journal)
     assert isinstance(status(journal), Finished)
 
 
@@ -429,7 +431,7 @@ async def test_a_file_system_without_locks_plays_as_before(tmp_path, monkeypatch
     )
     journal = RunJournal(tmp_path, SPEC)
     journal.create()
-    await journal.play(Bench(SCENARIOS, MODELS, 2), FakeAgent("hello"), journal)
+    await journal.play(Bench(SCENARIOS, PARTICIPANTS, 2), FakeAgent("hello"), journal)
     assert isinstance(status(journal), Finished)
 
 

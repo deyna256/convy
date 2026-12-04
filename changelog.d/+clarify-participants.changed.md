@@ -1,0 +1,1 @@
+Rename `SimulatedUser`, `ChatJudge`, `OpenAiModel` and `Models` to `ModelUser`, `ModelJudge`, `ChatCompletionsModel` and `Participants`. Project `models.py` files now export `participants = Participants(...)`; Python benches take `participants` instead of `models`.

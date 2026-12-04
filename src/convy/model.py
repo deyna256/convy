@@ -42,7 +42,7 @@ class Completion(Struct, frozen=True):
     choices: Annotated[tuple[Choice, ...], Meta(min_length=1)]
 
 
-class OpenAiModel(Struct, frozen=True):
+class ChatCompletionsModel(Struct, frozen=True):
     """A model behind an OpenAI Chat Completions API; `endpoint` points to `…/chat/completions`."""
 
     endpoint: JsonEndpoint
@@ -66,7 +66,7 @@ class OpenAiModel(Struct, frozen=True):
         return text
 
 
-class Models(Struct, frozen=True):
+class Participants(Struct, frozen=True):
     """The simulated user and the judge."""
 
     user: "User"

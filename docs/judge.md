@@ -3,17 +3,17 @@
 The judge decides whether each claim holds for a dialogue. Set it in `models.py`.
 
 ```python
-from convy import ChatJudge, Models, OpenAiModel, SimulatedUser
+from convy import ModelJudge, Participants, ChatCompletionsModel, ModelUser
 
 from gateway import gateway
 
-models = Models(
-    user=SimulatedUser(OpenAiModel(gateway, "gpt-4.1-mini")),
-    judge=ChatJudge(OpenAiModel(gateway, "gpt-4.1-mini")),
+participants = Participants(
+    user=ModelUser(ChatCompletionsModel(gateway, "gpt-4.1-mini")),
+    judge=ModelJudge(ChatCompletionsModel(gateway, "gpt-4.1-mini")),
 )
 ```
 
-`ChatJudge` sends the dialogue text and claims to a chat model. It asks for a yes/no decision
+`ModelJudge` sends the dialogue text and claims to a chat model. It asks for a yes/no decision
 and a reason for each claim. A custom Python judge receives a
 `Transcript` with the answer steps removed. It can still read turn durations and reported usage.
 See [Answer steps](agents.md#steps).
@@ -57,7 +57,7 @@ Put it in `models.py`, or in a module `models.py` imports, and set `judge=Classi
 - Update `name` when a change to your judge could affect its decisions. convy records the name
   and checks it on resume.
 - Test HTTP calls with `httpx2.MockTransport`. For a model-based judge, use
-  `ChatJudge(FakeModel(...))` from `convy` and `convy.fakes`, respectively.
+  `ModelJudge(FakeModel(...))` from `convy` and `convy.fakes`, respectively.
 
 Scoring uses the judge's yes/no decisions directly. The `--trust` option, `Confidence` and
 `NoConfidence` types, and `Claim.confidence` have been removed. Custom judges should apply any

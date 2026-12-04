@@ -16,7 +16,7 @@ from msgspec import Struct
 from convy.agent import Agent, QueuedAgent
 from convy.busy import Patience, Places
 from convy.dialog import PatientJudge, PatientUser
-from convy.model import Models
+from convy.model import Participants
 from convy.scenario import Outcome, Scenario
 
 if sys.platform == "win32":
@@ -161,10 +161,10 @@ class Journal(Protocol):
 
 
 class Bench(Struct, frozen=True):
-    """Scenarios to play, the models that play the user and judge, and how to play them."""
+    """Scenarios to play, the participants that play the user and judge, and how to play them."""
 
     scenarios: tuple[Scenario, ...]
-    models: Models
+    participants: Participants
     attempts: int = 1
     limits: Limits = Limits()
     patience: Patience = Patience()
@@ -182,18 +182,19 @@ class Bench(Struct, frozen=True):
         limits = self.limits
         conversations = Places(limits.agent, self.patience, limits.agent_per_minute)
         queued = QueuedAgent(agent, conversations)
-        models = Models(
+        participants = Participants(
             PatientUser(
-                self.models.user, Places(limits.user, self.patience, limits.user_per_minute)
+                self.participants.user, Places(limits.user, self.patience, limits.user_per_minute)
             ),
             PatientJudge(
-                self.models.judge, Places(limits.judge, self.patience, limits.judge_per_minute)
+                self.participants.judge,
+                Places(limits.judge, self.patience, limits.judge_per_minute),
             ),
         )
         async with asyncio.TaskGroup() as group:
             tasks = [
                 group.create_task(
-                    self.played(scenario, attempt, queued, models, conversations, journal)
+                    self.played(scenario, attempt, queued, participants, conversations, journal)
                 )
                 for scenario in self.scenarios
                 for attempt in range(1, self.attempts + 1)
@@ -206,11 +207,11 @@ class Bench(Struct, frozen=True):
         scenario: Scenario,
         attempt: int,
         agent: Agent,
-        models: Models,
+        participants: Participants,
         conversations: Places,
         journal: Journal,
     ) -> Outcome:
-        outcome = await scenario.outcome(agent, models, attempt, conversations)
+        outcome = await scenario.outcome(agent, participants, attempt, conversations)
         journal.record(outcome)
         return outcome
 

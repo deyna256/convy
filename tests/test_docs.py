@@ -32,10 +32,10 @@ def test_running_from_python_is_public_api():
     names |= {"Claim", "Failed", "Transcript", "Turn", "Journal", "RunJournal", "RunSpec"}
     names |= {"Files", "Running", "Finished", "Interrupted", "Run", "Runs"}
     names |= {"Requirement", "Score"}
-    names |= {"Judge", "ChatJudge", "User", "SimulatedUser", "UserFinished"}
+    names |= {"Judge", "ModelJudge", "User", "ModelUser", "UserFinished"}
     names |= {"Thought", "Call", "Reported", "NotReported"}
     names |= {"Reason", "NoReason"}
-    names |= {"TokenPaths"}
+    names |= {"TokenPaths", "Participants", "ChatCompletionsModel"}
     names |= {"Tables", "Table", "RunRow", "ScenarioRow", "ClaimRow", "AttemptRow"}
     names |= {"DecisionRow", "AnswerRow", "StepRow"}
     assert names <= set(convy.__all__)
@@ -43,3 +43,9 @@ def test_running_from_python_is_public_api():
     assert not hasattr(convy, "Report")
     assert not hasattr(convy, "Index")
     assert not hasattr(convy, "Comparison")
+
+
+@pytest.mark.parametrize("name", ["Models", "SimulatedUser", "ChatJudge", "OpenAiModel"])
+def test_removed_public_names_are_absent(name):
+    assert name not in convy.__all__
+    assert not hasattr(convy, name)

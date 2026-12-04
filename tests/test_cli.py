@@ -18,12 +18,12 @@ from convy.scenario import Outcome
 
 # Every scenario of the template has two claims, so the fake judge decides two.
 FAKE_MODELS = """
-from convy import ChatJudge, Models, UserFinished
+from convy import ModelJudge, Participants, UserFinished
 from convy.fakes import FakeModel, FakeUser
 
-models = Models(
+participants = Participants(
     user=FakeUser("Hello!", UserFinished()),
-    judge=ChatJudge(
+    judge=ModelJudge(
         FakeModel('{"claims": [{"pass": true, "reason": "ok"}, {"pass": true, "reason": "ok"}]}')
     ),
 )
@@ -112,13 +112,13 @@ def test_a_run_writes_its_journal_without_generating_html(project: Path, capsys)
 
 def test_a_custom_users_name_goes_into_the_run(project: Path):
     (project / "models.py").write_text(
-        "from convy import Claim, Models, UserFinished\n"
+        "from convy import Claim, Participants, UserFinished\n"
         "from convy.fakes import FakeJudge\n"
         "class Custom:\n"
         "    name = 'custom-v1'\n"
         "    async def next(self, transcript, instructions):\n"
         "        return UserFinished()\n"
-        "models = Models(Custom(), FakeJudge((Claim(True), Claim(True))))\n"
+        "participants = Participants(Custom(), FakeJudge((Claim(True), Claim(True))))\n"
     )
     assert convy("run", "echo", "--scenarios", "clarify-*") == 0
     (folder,) = runs(project, "echo")
@@ -221,14 +221,14 @@ TALKATIVE = FAKE_MODELS.replace('FakeUser("Hello!", UserFinished())', 'FakeUser(
 def started_run(
     project: Path,
     monkeypatch: pytest.MonkeyPatch,
-    models: str = TALKATIVE,
+    participants: str = TALKATIVE,
     options: tuple[str, ...] = (),
     attempts: int = 3,
 ) -> Path:
     """Run the slow agent on one scenario, one attempt at a time; it presses Ctrl+C when its
     second attempt opens. Return the run's folder. `asyncio.run` handles the signal as a real
     Ctrl+C."""
-    (project / "models.py").write_text(models)
+    (project / "models.py").write_text(participants)
     (project / "agents" / "slow.py").write_text(SLOW)
     argv = ["run", "slow", "--scenarios", "clarify-*", "-k", str(attempts), *options]
     monkeypatch.setenv("CONVY_AGENT_PARALLEL", "1")  # one attempt at a time, for resume too
@@ -402,11 +402,13 @@ def test_an_unknown_run_is_not_resumed(project: Path, capsys):
 
 
 PARTIAL_MODELS = """
-from convy import Claim, Models, Reason, UserFinished
+from convy import Claim, Participants, Reason, UserFinished
 from convy.fakes import FakeJudge, FakeUser
 
 passed = Claim(True, Reason("ok"))
-models = Models(user=FakeUser("Hello!", UserFinished()), judge=FakeJudge((passed, Claim(False))))
+participants = Participants(
+    user=FakeUser("Hello!", UserFinished()), judge=FakeJudge((passed, Claim(False)))
+)
 """
 
 
@@ -544,7 +546,7 @@ FAILING_MODELS = FAKE_MODELS.replace('"pass": true', '"pass": false')
 
 
 @pytest.mark.parametrize(
-    ("models", "bar", "code", "line"),
+    ("participants", "bar", "code", "line"),
     [
         (FAKE_MODELS, "0.9", 0, "echo: pass rate 1 of 1 (100.0%), at least 90%\n"),
         (FAKE_MODELS, "1", 0, "echo: pass rate 1 of 1 (100.0%), at least 100%\n"),  # at the bar
@@ -552,9 +554,9 @@ FAILING_MODELS = FAKE_MODELS.replace('"pass": true', '"pass": false')
     ],
 )
 def test_a_run_exits_by_its_pass_rate_bar(
-    project: Path, capsys, models: str, bar: str, code: int, line: str
+    project: Path, capsys, participants: str, bar: str, code: int, line: str
 ):
-    (project / "models.py").write_text(models)
+    (project / "models.py").write_text(participants)
     assert convy("run", "echo", "--scenarios", "clarify-*", "--fail-under", bar) == code
     assert line in capsys.readouterr().out
 
@@ -573,9 +575,9 @@ def test_the_pass_rate_bar_excludes_attempts_without_a_verdict(
     project: Path, capsys, decisions, summary
 ):
     (project / "models.py").write_text(
-        "from convy import Claim, ModelFailure, Models\n"
+        "from convy import Claim, ModelFailure, Participants\n"
         "from convy.fakes import FakeJudge, FakeUser\n"
-        f'models = Models(FakeUser("Hello!"), FakeJudge({decisions}))\n'
+        f'participants = Participants(FakeUser("Hello!"), FakeJudge({decisions}))\n'
     )
     assert convy("run", "echo", "--scenarios", "clarify-*", "-k", "2", "--fail-under", "1") == 1
     assert f"echo: {summary}\n" in capsys.readouterr().out
@@ -588,7 +590,7 @@ def test_an_agent_error_wins_over_the_bar(project: Path):
 
 
 BY_ANSWER_MODELS = """
-from convy import Claim, Models, UserFinished
+from convy import Claim, Participants, UserFinished
 from convy.fakes import FakeUser
 
 
@@ -599,7 +601,7 @@ class ByAnswer:
         return tuple(Claim("good" in transcript.as_text()) for _ in claims)
 
 
-models = Models(user=FakeUser("Hello!", UserFinished()), judge=ByAnswer())
+participants = Participants(user=FakeUser("Hello!", UserFinished()), judge=ByAnswer())
 """
 
 
@@ -767,9 +769,9 @@ def test_claim_threshold_and_required_flags_agree_in_progress_and_ci(
     project: Path, capsys, threshold, required, passed
 ):
     (project / "models.py").write_text(
-        "from convy import Claim, Models\n"
+        "from convy import Claim, Participants\n"
         "from convy.fakes import FakeJudge, FakeUser\n"
-        'models = Models(FakeUser("hi"), FakeJudge((Claim(True), Claim(False))))\n'
+        'participants = Participants(FakeUser("hi"), FakeJudge((Claim(True), Claim(False))))\n'
     )
     (project / "scenarios" / "scoring.yaml").write_text(
         "id: scoring\nmax_turns: 1\nuser: Ask.\njudge:\n"

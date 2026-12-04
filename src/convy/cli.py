@@ -30,9 +30,9 @@ from convy.bench import (
     RunJournal,
     RunSpec,
 )
-from convy.dialog import ChatJudge, Failed, NoVerdict, Verdict
+from convy.dialog import Failed, ModelJudge, NoVerdict, Verdict
 from convy.fakes import FakeModel, FakeUser, MemoryJournal
-from convy.model import Models
+from convy.model import Participants
 from convy.project import Project, ProjectAgent
 from convy.runs import Run, Runs
 from convy.scenario import Matching, Outcome, Requirement, Scenario
@@ -46,7 +46,7 @@ SMOKE = Scenario(
 )
 
 
-class Printed(Struct, frozen=True):
+class ProgressJournal(Struct, frozen=True):
     """A journal that also prints each outcome using the run's scoring policy."""
 
     journal: Journal
@@ -99,8 +99,8 @@ class Recorded(Struct, frozen=True):
         self, bench: Bench, agent: Agent, done: frozenset[Pair] = frozenset()
     ) -> tuple[Outcome, ...]:
         try:
-            printed = Printed(self.journal, self.journal.spec)
-            return asyncio.run(self.journal.play(bench, agent, printed, done))
+            progress = ProgressJournal(self.journal, self.journal.spec)
+            return asyncio.run(self.journal.play(bench, agent, progress, done))
         except KeyboardInterrupt:
             spec = self.journal.spec
             run = Runs(self.journal.directory).read(self.journal.folder())
@@ -207,14 +207,14 @@ class RunCommand(BaseModel):
         return low
 
     def bench(self, project: Project, agent: str) -> Bench:
-        """A bench for one agent, with models of its own and its limits: a fake model's replies
-        run on across its calls, and a project's models are built fresh by running `models.py`."""
+        """A bench with its own participants and limits: each agent loads `models.py` afresh,
+        since a fake model's replies run on across its calls."""
         if self.smoke:
             user = FakeUser("Hello! What can you help me with?", "Thank you!")
-            judge = ChatJudge(FakeModel('{"claims": [{"pass": true, "reason": "smoke"}]}'))
-            return Bench((SMOKE,), Models(user, judge))
+            judge = ModelJudge(FakeModel('{"claims": [{"pass": true, "reason": "smoke"}]}'))
+            return Bench((SMOKE,), Participants(user, judge))
         scenarios = tuple(Matching(project.scenarios(), self.scenarios))
-        return Bench(scenarios, project.models(), self.k, project.limits(agent))
+        return Bench(scenarios, project.participants(), self.k, project.limits(agent))
 
     def journal(
         self, project: Project, bench: Bench, loaded: ProjectAgent, files: Files
@@ -225,8 +225,8 @@ class RunCommand(BaseModel):
             id=f"{started:%Y-%m-%dT%H-%M-%S}_{secrets.token_hex(2)}",
             agent=loaded.name,
             version=loaded.version,
-            user=bench.models.user.name,
-            judge=bench.models.judge.name,
+            user=bench.participants.user.name,
+            judge=bench.participants.judge.name,
             k=bench.attempts,
             turn_timeout=self.turn_timeout,
             claim_threshold=self.claim_threshold,
@@ -275,8 +275,10 @@ class ResumeCommand(BaseModel):
             if changes := spec.code_changes(project.files(spec.agent), CONVY):
                 raise ValueError(f"run {self.run} cannot resume: {'; '.join(changes)}")
             loaded = project.agent(spec.agent)  # the project's code runs only after the check above
-            models = project.models()
-            if changes := spec.label_changes(loaded.version, models.user.name, models.judge.name):
+            participants = project.participants()
+            if changes := spec.label_changes(
+                loaded.version, participants.user.name, participants.judge.name
+            ):
                 raise ValueError(f"run {self.run} cannot resume: {'; '.join(changes)}")
             limits = project.limits(spec.agent)
         except ValidationError as error:  # settings in the project's files
@@ -299,7 +301,7 @@ class ResumeCommand(BaseModel):
                     f"{then:g}; its answer times will mix two loads",
                     file=sys.stderr,
                 )
-        bench = Bench(spec.scenarios, models, spec.k, limits)
+        bench = Bench(spec.scenarios, participants, spec.k, limits)
         agent = TimeLimited(loaded.agent, spec.turn_timeout)
         journal = RunJournal(project.results(), spec)
         outcomes = Recorded(journal).outcomes(bench, agent, run.done())

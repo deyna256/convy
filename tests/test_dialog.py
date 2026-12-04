@@ -6,12 +6,12 @@ import pytest
 
 from convy.agent import Answer, Call, Message, Reported, Thought
 from convy.dialog import (
-    ChatJudge,
-    Checked,
+    CheckedJudge,
     Claim,
+    ModelJudge,
+    ModelUser,
     NoReason,
     Reason,
-    SimulatedUser,
     Transcript,
     Turn,
     UserFinished,
@@ -56,7 +56,7 @@ def test_a_claim_keeps_its_reason_through_the_run_folder():
 
 async def test_checked_preserves_decisions_and_reasons():
     decided = (Claim(True, Reason("ok")),)
-    assert await Checked(FakeJudge(decided)).decide(TRANSCRIPT, ("greets",)) == decided
+    assert await CheckedJudge(FakeJudge(decided)).decide(TRANSCRIPT, ("greets",)) == decided
 
 
 def test_with_turn_keeps_the_original():
@@ -71,7 +71,7 @@ def test_as_text_is_for_the_judge():
 
 async def test_simulated_user_sees_its_messages_as_its_own():
     model = FakeModel("  next \n")
-    assert await SimulatedUser(model).next(TRANSCRIPT, "Be brief.") == Message("next")
+    assert await ModelUser(model).next(TRANSCRIPT, "Be brief.") == Message("next")
     system, opening, own, agent = model.calls[0]
     assert "Be brief." in system["content"]
     assert opening == {
@@ -83,9 +83,7 @@ async def test_simulated_user_sees_its_messages_as_its_own():
 
 
 async def test_simulated_user_finishes_on_stop():
-    assert (
-        await SimulatedUser(FakeModel("Thanks! ###STOP###")).next(TRANSCRIPT, "") == UserFinished()
-    )
+    assert await ModelUser(FakeModel("Thanks! ###STOP###")).next(TRANSCRIPT, "") == UserFinished()
 
 
 @pytest.mark.parametrize(
@@ -100,17 +98,17 @@ async def test_simulated_user_finishes_on_stop():
     ],
 )
 async def test_judge_finds_its_decisions_in_the_answer(answer: str, claims: tuple[Claim, ...]):
-    assert await ChatJudge(FakeModel(answer)).decide(TRANSCRIPT, ("greets",)) == claims
+    assert await ModelJudge(FakeModel(answer)).decide(TRANSCRIPT, ("greets",)) == claims
 
 
 async def test_simulated_user_with_an_empty_message_fails():
     with pytest.raises(ModelFailure, match="the simulated user gave an empty message"):
-        await SimulatedUser(FakeModel("  \n")).next(TRANSCRIPT, "")
+        await ModelUser(FakeModel("  \n")).next(TRANSCRIPT, "")
 
 
 async def test_judge_without_a_verdict_is_a_model_failure():
     with pytest.raises(ModelFailure, match="did not answer with JSON: I think it passed"):
-        await ChatJudge(FakeModel("I think it passed")).decide(TRANSCRIPT, ("greets",))
+        await ModelJudge(FakeModel("I think it passed")).decide(TRANSCRIPT, ("greets",))
 
 
 @pytest.mark.parametrize(
@@ -134,12 +132,12 @@ async def test_judge_without_a_verdict_is_a_model_failure():
 )
 async def test_judge_with_claims_it_cannot_use_is_a_model_failure(answer: str, error: str):
     with pytest.raises(ModelFailure, match=error):
-        await ChatJudge(FakeModel(answer)).decide(TRANSCRIPT, ("greets",))
+        await ModelJudge(FakeModel(answer)).decide(TRANSCRIPT, ("greets",))
 
 
 async def test_judge_gets_the_dialogue_and_the_numbered_claims():
     model = FakeModel('{"claims": [{"pass": true}, {"pass": true}]}')
-    await ChatJudge(model).decide(TRANSCRIPT, ("greets", "is brief"))
+    await ModelJudge(model).decide(TRANSCRIPT, ("greets", "is brief"))
     prompt = model.calls[0][0]["content"]
     assert "User: hi\nAgent: hello" in prompt
     assert "1. greets\n2. is brief" in prompt
@@ -180,7 +178,7 @@ class Answers:
 )
 async def test_checked_turns_a_wrong_judge_into_a_model_failure(answer: object, error: str):
     with pytest.raises(ModelFailure, match=error):
-        await Checked(Answers(answer)).decide(TRANSCRIPT, ("greets",))
+        await CheckedJudge(Answers(answer)).decide(TRANSCRIPT, ("greets",))
 
 
 @pytest.mark.parametrize(
@@ -194,7 +192,7 @@ async def test_checked_turns_a_wrong_judge_into_a_model_failure(answer: object, 
 )
 async def test_judge_without_a_reason_gives_no_reason(said: str, reason: Reason | NoReason):
     model = FakeModel(f'{{"claims": [{said}]}}')
-    (decided,) = await ChatJudge(model).decide(TRANSCRIPT, ("greets",))
+    (decided,) = await ModelJudge(model).decide(TRANSCRIPT, ("greets",))
     assert decided.reason == reason
 
 
@@ -204,11 +202,11 @@ def test_as_text_has_only_what_was_said():
 
 async def test_checked_gives_a_judge_only_what_was_said():
     judge = FakeJudge((Claim(True, Reason("ok")),))
-    await Checked(judge).decide(THOUGHT, ("greets",))
+    await CheckedJudge(judge).decide(THOUGHT, ("greets",))
     assert judge.calls == [(TRANSCRIPT, ("greets",))]
 
 
 async def test_simulated_user_never_sees_the_steps():
     model = FakeModel("next")
-    await SimulatedUser(model).next(THOUGHT, "Be brief.")
+    await ModelUser(model).next(THOUGHT, "Be brief.")
     assert [s for s in ("greet back", "crm", "customer 7", "vip") if s in str(model.calls)] == []

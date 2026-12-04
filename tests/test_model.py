@@ -4,7 +4,7 @@ import pytest
 from convy.env import Env
 from convy.fakes import FakeModel
 from convy.http import JsonEndpoint
-from convy.model import ModelFailure, OpenAiModel
+from convy.model import ChatCompletionsModel, ModelFailure
 
 
 async def test_open_ai_model_sends_its_name_and_the_messages():
@@ -17,7 +17,7 @@ async def test_open_ai_model_sends_its_name_and_the_messages():
     endpoint = JsonEndpoint(
         "https://llm.test/chat/completions", transport=httpx2.MockTransport(service)
     )
-    await OpenAiModel(endpoint, "gpt").reply([{"role": "user", "content": "hello"}])
+    await ChatCompletionsModel(endpoint, "gpt").reply([{"role": "user", "content": "hello"}])
     assert httpx2.Response(200, content=requests[0].read()).json() == {
         "model": "gpt",
         "messages": [{"role": "user", "content": "hello"}],
@@ -35,7 +35,7 @@ async def test_open_ai_model_sends_its_name_and_the_messages():
 )
 async def test_open_ai_model_fails_on_an_answer_without_text(reply: object, where: str):
     service = httpx2.MockTransport(lambda request: httpx2.Response(200, json=reply))
-    model = OpenAiModel(JsonEndpoint("https://llm.test", transport=service), "gpt")
+    model = ChatCompletionsModel(JsonEndpoint("https://llm.test", transport=service), "gpt")
     with pytest.raises(ModelFailure, match="gpt: the reply is not a chat completion") as failure:
         await model.reply([])
     assert where in str(failure.value)
@@ -46,7 +46,7 @@ LONE_SURROGATE = b'{"choices": [{"message": {"content": "\\ud83d"}}]}'  # half a
 
 async def test_open_ai_model_fails_on_text_that_cannot_be_encoded():
     service = httpx2.MockTransport(lambda request: httpx2.Response(200, content=LONE_SURROGATE))
-    model = OpenAiModel(JsonEndpoint("https://llm.test", transport=service), "gpt")
+    model = ChatCompletionsModel(JsonEndpoint("https://llm.test", transport=service), "gpt")
     with pytest.raises(ModelFailure, match="gpt: the reply is not valid Unicode") as failure:
         await model.reply([])
     assert "\ud83d" not in str(failure.value)

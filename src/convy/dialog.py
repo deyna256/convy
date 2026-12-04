@@ -103,7 +103,7 @@ class User(Protocol):
         ...
 
 
-class SimulatedUser(Struct, frozen=True):
+class ModelUser(Struct, frozen=True):
     """A chat model that plays a person following a scenario's instructions."""
 
     model: Model
@@ -201,7 +201,7 @@ class Judge(Protocol):
         ...
 
 
-class ChatJudge(Struct, frozen=True):
+class ModelJudge(Struct, frozen=True):
     """A chat model that judges: it reads the dialogue and decides each claim, with a reason."""
 
     model: Model
@@ -274,7 +274,7 @@ class PatientJudge(Struct, frozen=True):
         return await self.places.call(lambda: self.judge.decide(transcript, claims))
 
 
-class Checked(Struct, frozen=True):
+class CheckedJudge(Struct, frozen=True):
     """The same judge, whose answer is checked where it enters: any error of `decide` is
     `ModelFailure`, and so is an answer the run's folder could not hold or that does not give one
     decision per claim. A judge's bug is never blamed on the agent and never stops a run. A judge

@@ -4,9 +4,9 @@ import pytest
 
 from convy.busy import Busy, Patience, Places
 from convy.dialog import (
-    ChatJudge,
     Claim,
     Judge,
+    ModelJudge,
     PatientJudge,
     Reason,
     Transcript,
@@ -19,17 +19,17 @@ CLAIMS = ("greets", "is brief")
 CLAIMED = (Claim(True, Reason("ok")), Claim(False, Reason("no")))
 
 JUDGES = {
-    "ChatJudge": lambda: ChatJudge(FakeModel(DECIDED)),
+    "ModelJudge": lambda: ModelJudge(FakeModel(DECIDED)),
     "FakeJudge": lambda: FakeJudge(CLAIMED),
     "PatientJudge": lambda: PatientJudge(FakeJudge(CLAIMED), Places(1, Patience())),
 }
 FAILING = {
-    "ChatJudge": lambda: ChatJudge(FakeModel(ModelFailure("down"))),
+    "ModelJudge": lambda: ModelJudge(FakeModel(ModelFailure("down"))),
     "FakeJudge": lambda: FakeJudge(ModelFailure("down")),
     "PatientJudge": lambda: PatientJudge(FakeJudge(ModelFailure("down")), Places(1, Patience())),
 }
 BUSY = {
-    "ChatJudge": lambda: ChatJudge(FakeModel(Busy("slow down", 1))),
+    "ModelJudge": lambda: ModelJudge(FakeModel(Busy("slow down", 1))),
     "FakeJudge": lambda: FakeJudge(Busy("slow down", 1)),
     "PatientJudge": lambda: PatientJudge(
         FakeJudge(Busy("slow down", 1)), Places(1, Patience(seconds=0))

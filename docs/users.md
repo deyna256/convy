@@ -1,16 +1,16 @@
 # The simulated user
 
 The simulated user decides what the agent is asked to do. Configure it in `models.py`. The built-in
-`SimulatedUser` uses a chat model:
+`ModelUser` uses a chat model:
 
 ```python
-from convy import ChatJudge, Models, OpenAiModel, SimulatedUser
+from convy import ModelJudge, Participants, ChatCompletionsModel, ModelUser
 
 from gateway import gateway
 
-models = Models(
-    user=SimulatedUser(OpenAiModel(gateway, "gpt-4.1-mini")),
-    judge=ChatJudge(OpenAiModel(gateway, "gpt-4.1-mini")),
+participants = Participants(
+    user=ModelUser(ChatCompletionsModel(gateway, "gpt-4.1-mini")),
+    judge=ModelJudge(ChatCompletionsModel(gateway, "gpt-4.1-mini")),
 )
 ```
 
@@ -23,7 +23,7 @@ A custom user has a `name` and an async `next` method. Return the next `Message`
 `UserFinished()` when the dialogue should end. You do not need to inherit from `User`.
 
 ```python
-from convy import ChatJudge, Message, Models, OpenAiModel, Transcript, UserFinished
+from convy import ModelJudge, Message, Participants, ChatCompletionsModel, Transcript, UserFinished
 
 from gateway import gateway
 
@@ -41,9 +41,9 @@ class Scripted:
         return Message(self.messages[turn])
 
 
-models = Models(
+participants = Participants(
     user=Scripted("I need a refund", "The order number is 1042"),
-    judge=ChatJudge(OpenAiModel(gateway, "gpt-4.1-mini")),
+    judge=ModelJudge(ChatCompletionsModel(gateway, "gpt-4.1-mini")),
 )
 ```
 

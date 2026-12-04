@@ -13,7 +13,7 @@ from convy import (
     Bench,
     Claim,
     Limits,
-    Models,
+    Participants,
     Reason,
     Requirement,
     RunJournal,
@@ -31,18 +31,18 @@ scenario = Scenario(
     instructions="Say hello to the assistant, then thank it.",
     claims=(Requirement("The agent answered the greeting", required=True),),
 )
-models = Models(
+participants = Participants(
     user=FakeUser("Hello!", "Thank you!", UserFinished()),
     judge=FakeJudge((Claim(True, Reason("it answered")),)),
 )
 limits = Limits(agent=2, user=4, judge=1, judge_per_minute=50)
-bench = Bench((scenario,), models, limits=limits)
+bench = Bench((scenario,), participants, limits=limits)
 spec = RunSpec(
     id="first",  # the run's folder: results/echo/first/
     agent="echo",
     version="",
-    user=models.user.name,
-    judge=models.judge.name,
+    user=participants.user.name,
+    judge=participants.judge.name,
     k=bench.attempts,
     turn_timeout=600,
     scenarios=bench.scenarios,
