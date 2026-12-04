@@ -62,7 +62,7 @@ async def test_a_slow_opening_or_closing_fails_the_attempt(agent: Slow):
         user=FakeUser("hi"), judge=ModelJudge(FakeModel('{"claims": [{"pass": true}]}'))
     )
     outcome = await scenario.outcome(
-        TimeLimited(agent, 0.05), participants, attempt=1, places=Places(1, Patience())
+        TimeLimited(agent, 0.05), participants, attempt=1, places=Places(1, Patience()), name="bot"
     )
     assert outcome.stop == "agent_failure"
 

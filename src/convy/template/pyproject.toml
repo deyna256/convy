@@ -8,6 +8,7 @@ dependencies = ["convy==0.6.0"]
 # these for one run. See
 # https://github.com/deyna256/convy/blob/main/docs/runs.md#how-much-runs-at-once
 [tool.convy]
+agent_mode = "sequential"  # or "concurrent": agents within each scenario
 agent_parallel = 4  # conversations at once with each agent
 user_parallel = 4   # messages of the simulated user at once
 judge_parallel = 4  # decisions of the judge at once

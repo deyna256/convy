@@ -31,8 +31,6 @@ type Tokens = tuple[int | None, int | None, int | None, int | None, int | None]
 
 class RunRow(Struct, frozen=True, kw_only=True):
     run: str
-    agent: str
-    version: str
     user_model: str
     judge_model: str
     k: int
@@ -42,17 +40,24 @@ class RunRow(Struct, frozen=True, kw_only=True):
     started: datetime
     status: Literal["running", "finished", "interrupted"]
     ended: datetime | None
-    agent_parallel: int
     user_parallel: int
     judge_parallel: int
-    agent_per_minute: float
     user_per_minute: float
     judge_per_minute: float
-    agent_file: str
     models_file: str
+    agent_mode: str
     format: int
     path: str
     unreadable: int
+
+
+class AgentRow(Struct, frozen=True, kw_only=True):
+    run: str
+    agent: str
+    version: str
+    agent_file: str
+    agent_parallel: int
+    agent_per_minute: float
 
 
 class ScenarioRow(Struct, frozen=True, kw_only=True):
@@ -72,6 +77,7 @@ class ClaimRow(Struct, frozen=True, kw_only=True):
 
 class AttemptRow(Struct, frozen=True, kw_only=True):
     run: str
+    agent: str
     scenario: str
     attempt: int
     verdict: Literal["verdict", "failed", "no_verdict"]
@@ -81,6 +87,7 @@ class AttemptRow(Struct, frozen=True, kw_only=True):
 
 class DecisionRow(Struct, frozen=True, kw_only=True):
     run: str
+    agent: str
     scenario: str
     attempt: int
     claim: int
@@ -90,6 +97,7 @@ class DecisionRow(Struct, frozen=True, kw_only=True):
 
 class AnswerRow(Struct, frozen=True, kw_only=True):
     run: str
+    agent: str
     scenario: str
     attempt: int
     turn: int
@@ -106,6 +114,7 @@ class AnswerRow(Struct, frozen=True, kw_only=True):
 
 class StepRow(Struct, frozen=True, kw_only=True):
     run: str
+    agent: str
     scenario: str
     attempt: int
     turn: int
@@ -162,13 +171,14 @@ class Table[R: Struct](Struct, frozen=True):
 
 
 class Tables(Struct, frozen=True):
-    """Runs as seven tables, one for each kind of object a run holds. A tuple, not any iterable:
+    """Runs as eight tables, one for each kind of object a run holds. A tuple, not any iterable:
     each table walks the runs again."""
 
     played: tuple[Run, ...]
 
     def __iter__(self) -> Iterator[Table]:
         yield self.runs()
+        yield self.agents()
         yield self.scenarios()
         yield self.claims()
         yield self.attempts()
@@ -178,6 +188,24 @@ class Tables(Struct, frozen=True):
 
     def runs(self) -> Table[RunRow]:
         return Table("runs", RunRow, tuple(self.head(run) for run in self.ordered()))
+
+    def agents(self) -> Table[AgentRow]:
+        return Table(
+            "agents",
+            AgentRow,
+            tuple(
+                AgentRow(
+                    run=run.spec.id,
+                    agent=a.name,
+                    version=a.version,
+                    agent_file=a.fingerprint,
+                    agent_parallel=a.parallel,
+                    agent_per_minute=a.per_minute,
+                )
+                for run in self.ordered()
+                for a in run.spec.agents
+            ),
+        )
 
     def scenarios(self) -> Table[ScenarioRow]:
         return Table(
@@ -259,13 +287,18 @@ class Tables(Struct, frozen=True):
         return sorted(self.played, key=lambda run: (run.spec.started, run.spec.id))
 
     def outcomes(self, run: Run) -> list[Outcome]:
-        """The run's attempts by the scenario's place in the spec, then number; `outcomes` is in
-        the order the attempts ended. An attempt of a scenario the spec lacks, which only a run
-        made in Python can hold, comes last."""
+        """Attempts by saved scenario order, agent order and attempt number. The original
+        outcomes remain in completion order. Unplanned identities in Python-created runs
+        come last."""
         place = {scenario.id: number for number, scenario in enumerate(run.spec.scenarios)}
+        agents = {a.name: number for number, a in enumerate(run.spec.agents)}
         return sorted(
             run.outcomes,
-            key=lambda outcome: (place.get(outcome.scenario, len(place)), outcome.attempt),
+            key=lambda outcome: (
+                place.get(outcome.scenario, len(place)),
+                agents.get(outcome.agent, len(agents)),
+                outcome.attempt,
+            ),
         )
 
     def head(self, run: Run) -> RunRow:
@@ -279,8 +312,6 @@ class Tables(Struct, frozen=True):
                 status, ended = "interrupted", at
         return RunRow(
             run=spec.id,
-            agent=spec.agent,
-            version=spec.version,
             user_model=spec.user,
             judge_model=spec.judge,
             k=spec.k,
@@ -290,14 +321,12 @@ class Tables(Struct, frozen=True):
             started=spec.started,
             status=status,
             ended=ended,
-            agent_parallel=limits.agent,
             user_parallel=limits.user,
             judge_parallel=limits.judge,
-            agent_per_minute=limits.agent_per_minute,
             user_per_minute=limits.user_per_minute,
             judge_per_minute=limits.judge_per_minute,
-            agent_file=spec.files.agent,
-            models_file=spec.files.models,
+            models_file=spec.models_file,
+            agent_mode=spec.agent_mode,
             format=run.format,
             path=run.path.as_posix(),
             unreadable=run.unreadable,
@@ -323,6 +352,7 @@ class Tables(Struct, frozen=True):
         return AttemptRow(
             run=run.spec.id,
             scenario=outcome.scenario,
+            agent=outcome.agent,
             attempt=outcome.attempt,
             verdict=verdict,
             error=error,
@@ -345,6 +375,7 @@ class Tables(Struct, frozen=True):
         return DecisionRow(
             run=run.spec.id,
             scenario=outcome.scenario,
+            agent=outcome.agent,
             attempt=outcome.attempt,
             claim=number,
             passed=claim.passed,
@@ -356,6 +387,7 @@ class Tables(Struct, frozen=True):
         return AnswerRow(
             run=run.spec.id,
             scenario=outcome.scenario,
+            agent=outcome.agent,
             attempt=outcome.attempt,
             turn=number,
             message=turn.message.text,
@@ -385,6 +417,7 @@ class Tables(Struct, frozen=True):
         return StepRow(
             run=run.spec.id,
             scenario=outcome.scenario,
+            agent=outcome.agent,
             attempt=outcome.attempt,
             turn=turn,
             step=number,

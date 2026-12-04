@@ -5,8 +5,10 @@ import secrets
 from datetime import UTC, datetime
 from pathlib import Path
 
+import msgspec
 import pytest
 
+from convy import AgentSpec
 from convy.agent import Answer, Call, Message, Thought, Usage
 from convy.bench import Finished, RunJournal, RunSpec
 from convy.dialog import Claim, Failed, NoVerdict, Transcript, Turn, Verdict
@@ -31,7 +33,7 @@ def outcome(
             stop = "agent_failure"
         case _:
             stop = "max_turns"
-    return Outcome(scenario, attempt, Transcript((turn,)), verdict, stop)
+    return Outcome(scenario, attempt, Transcript((turn,)), verdict, stop, agent="bot")
 
 
 def journal(
@@ -52,8 +54,7 @@ def journal(
     )
     spec = RunSpec(
         id=id or f"{started:%Y-%m-%dT%H-%M-%S}_{secrets.token_hex(2)}",
-        agent=agent,
-        version=version,
+        agents=(AgentSpec(agent, version),),
         user="fake",
         judge="fake",
         k=k,
@@ -69,7 +70,7 @@ def journal(
     return written
 
 
-@pytest.mark.parametrize("format", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12])
+@pytest.mark.parametrize("format", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13])
 def test_unsupported_runs_are_rejected_without_changing_their_files(tmp_path, format):
     written = journal(tmp_path, "bot", "1", 1, outcome("a", PASSED))
     folder = written.folder()
@@ -92,20 +93,22 @@ def test_runs_read_back_what_journals_wrote(tmp_path):
     turn = Turn(
         Message("hi"), Answer("hello", Usage(10, 5, cache_read=4), steps, steps_complete=True), 2.0
     )
-    written = Outcome("a", 1, Transcript((turn,)), NoVerdict("judge down"), "model_failure")
+    written = Outcome(
+        "a", 1, Transcript((turn,)), NoVerdict("judge down"), "model_failure", agent="bot"
+    )
     run_journal = journal(tmp_path, "bot", "1", 1, written)
     run_journal.write(Finished(datetime.now(UTC)))
     (run,) = Runs(tmp_path)
     assert run.outcomes == (written,)
     assert run.spec == run_journal.spec
     assert isinstance(run.status, Finished)
-    assert run.done() == set(run.spec.pairs()) == {("a", 1)}
+    assert run.done() == set(run.spec.keys()) == {("bot", "a", 1)}
     assert Runs(tmp_path).broken([run]) == ()
 
 
 def test_runs_skip_and_list_a_broken_run(tmp_path):
     journal(tmp_path, "bot", "1", 1, outcome("a", PASSED))
-    (tmp_path / "bot" / "broken").mkdir()
+    (tmp_path / "bot" / "broken").mkdir(parents=True)
     (tmp_path / "bot" / "broken" / "run.json").write_text("not json\n")
     (tmp_path / "bot" / "older").mkdir()
     (tmp_path / "bot" / "older" / "run.json").write_text('{"format": 1}\n')  # another format
@@ -121,16 +124,17 @@ def test_runs_keep_the_lines_they_can_read(tmp_path):
     attempts.write_bytes(attempts.read_bytes()[:-20])  # the last line cut short, as by a crash
     (run,) = Runs(tmp_path)
     assert run.outcomes == (good,)
-    assert (run.unreadable, run.done() == set(run.spec.pairs())) == (1, False)
+    assert (run.unreadable, run.done() == set(run.spec.keys())) == (1, False)
     assert Runs(tmp_path).broken([run]) == (run.path,) == (written.folder().relative_to(tmp_path),)
 
 
 def test_runs_count_a_line_the_scenarios_cannot_explain_as_unreadable(tmp_path):
     good = outcome("a", PASSED)
     two = Verdict((Claim(True), Claim(True)))  # scenario a has one claim
-    written = journal(
-        tmp_path, "bot", "1", 1, good, outcome("zzz", PASSED), outcome("a", two, attempt=2), k=2
-    )
+    written = journal(tmp_path, "bot", "1", 1, good, k=2)
+    with (written.folder() / "attempts.jsonl").open("ab") as file:
+        for invalid in (outcome("zzz", PASSED), outcome("a", two, attempt=2)):
+            file.write(msgspec.json.encode(invalid) + b"\n")
     (run,) = Runs(tmp_path)
     assert run.outcomes == (good,)
     assert run.unreadable == 2
@@ -181,3 +185,30 @@ def test_runs_preserve_claim_threshold_precision(tmp_path):
         journal(tmp_path, "bot", "1", 1, started=DAY.replace(day=day), claim_threshold=threshold)
     runs = sorted(Runs(tmp_path), key=lambda run: run.spec.started)
     assert tuple(run.spec.claim_threshold for run in runs) == thresholds
+
+
+@pytest.mark.parametrize(
+    "change", [{"agent": "other"}, {"scenario": "missing"}, {"attempt": 0}, {"attempt": 2}]
+)
+def test_out_of_plan_attempts_are_rejected_on_write_and_ignored_on_read(tmp_path, change):
+    written = journal(tmp_path, "bot", "1", 1)
+    invalid = msgspec.structs.replace(outcome("a", PASSED), **change)
+    with pytest.raises(ValueError, match="run plan"):
+        written.record(invalid)
+    attempts = written.folder() / "attempts.jsonl"
+    assert not attempts.exists()
+    attempts.write_bytes(msgspec.json.encode(invalid) + b"\n")
+    run = Runs(tmp_path).run(written.spec.id)
+    assert run.outcomes == ()
+    assert run.unreadable == 1
+
+
+def test_an_old_folder_is_discovered_and_reports_its_format(tmp_path):
+    folder = tmp_path / "bot" / "2026-10-01_old"
+    folder.mkdir(parents=True)
+    path = folder / "run.json"
+    path.write_text('{"format": 11}')
+    with pytest.raises(ValueError, match="unsupported run format 11; expected 12"):
+        Runs(tmp_path).run("old")
+    assert Runs(tmp_path).broken([]) == (folder.relative_to(tmp_path),)
+    assert path.read_text() == '{"format": 11}'

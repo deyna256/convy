@@ -10,7 +10,7 @@ import msgspec
 import pytest
 from pydantic_settings import SettingsConfigDict
 
-from convy import Requirement
+from convy import AgentSpec, Requirement
 from convy.agent import AgentFailure, Answer, Message, Thought, Usage
 from convy.bench import RunJournal, RunSpec
 from convy.busy import Busy, Patience, Places
@@ -49,7 +49,11 @@ def participants(*user: str | ModelFailure, judge: str | ModelFailure = PASS) ->
 
 async def test_turns_run_out():
     outcome = await SCENARIO.outcome(
-        FakeAgent(Answer("hello", Usage(3, 4))), participants("hi"), attempt=1, places=alone()
+        FakeAgent(Answer("hello", Usage(3, 4))),
+        participants("hi"),
+        attempt=1,
+        places=alone(),
+        name="bot",
     )
     assert outcome.stop == "max_turns"
     assert outcome.verdict == Verdict((Claim(True, Reason("fine")),))
@@ -60,7 +64,9 @@ async def test_turns_run_out():
 
 async def test_the_user_finishes():
     used = Participants(FakeUser("hi", UserFinished()), ModelJudge(FakeModel(PASS)))
-    outcome = await SCENARIO.outcome(FakeAgent("hello"), used, attempt=1, places=alone())
+    outcome = await SCENARIO.outcome(
+        FakeAgent("hello"), used, attempt=1, places=alone(), name="bot"
+    )
     assert outcome.stop == "user_stop"
     assert len(outcome.transcript.turns) == 1
 
@@ -85,7 +91,9 @@ async def test_a_custom_user_replays_a_dialogue():
     user = Replay("first", Message("  second  "))
     judge = FakeJudge((Claim(True),))
     scenario = Scenario("replay", 4, "Follow the script", (Requirement("works"),))
-    outcome = await scenario.outcome(FakeAgent("hello"), Participants(user, judge), 1, alone())
+    outcome = await scenario.outcome(
+        FakeAgent("hello"), Participants(user, judge), 1, alone(), name="bot"
+    )
     assert outcome.stop == "user_stop"
     assert [t.message.text for t in outcome.transcript.turns] == ["first", "  second  "]
     assert all(instructions == "Follow the script" for _, instructions in user.calls)
@@ -116,7 +124,7 @@ class WrongUser:
 async def test_a_wrong_custom_user_result_leaves_no_verdict(result: object):
     judge = FakeJudge((Claim(True),))
     outcome = await SCENARIO.outcome(
-        FakeAgent("hello"), Participants(WrongUser(result), judge), 1, alone()
+        FakeAgent("hello"), Participants(WrongUser(result), judge), 1, alone(), name="bot"
     )
     assert outcome.stop == "model_failure"
     assert isinstance(outcome.verdict, NoVerdict)
@@ -138,7 +146,7 @@ class FailingUser:
 async def test_a_custom_user_failure_does_not_blame_the_agent(error: Exception):
     judge = FakeJudge((Claim(True),))
     outcome = await SCENARIO.outcome(
-        FakeAgent("hello"), Participants(FailingUser(error), judge), 1, alone()
+        FakeAgent("hello"), Participants(FailingUser(error), judge), 1, alone(), name="bot"
     )
     assert outcome.stop == "model_failure"
     assert isinstance(outcome.verdict, NoVerdict)
@@ -149,7 +157,7 @@ async def test_a_custom_user_never_sees_answer_steps():
     user = FakeUser("next", UserFinished())
     answer = Answer("hello", Usage(3, 4), steps=(Thought("hidden"),), steps_complete=True)
     outcome = await SCENARIO.outcome(
-        FakeAgent(answer), Participants(user, FakeJudge((Claim(True),))), 1, alone()
+        FakeAgent(answer), Participants(user, FakeJudge((Claim(True),))), 1, alone(), name="bot"
     )
     assert outcome.stop == "user_stop"
     seen = user.calls[-1][0].turns[0]
@@ -161,7 +169,9 @@ async def test_a_custom_user_never_sees_answer_steps():
 async def test_a_failed_turn_fails_the_attempt_without_the_judge(error: Exception):
     judge = FakeModel(PASS)
     used = Participants(user=FakeUser("hi"), judge=ModelJudge(judge))
-    outcome = await SCENARIO.outcome(FakeAgent("hello", error), used, attempt=1, places=alone())
+    outcome = await SCENARIO.outcome(
+        FakeAgent("hello", error), used, attempt=1, places=alone(), name="bot"
+    )
     assert outcome.stop == "agent_failure"
     assert isinstance(outcome.verdict, Failed)
     assert outcome.transcript.turns[-1].answer.text.startswith(
@@ -183,7 +193,9 @@ async def test_a_wrong_answer_fails_the_turn(answer: object):
         async def conversation(self):
             yield Wrong()
 
-    outcome = await SCENARIO.outcome(Agent(), participants("hi"), attempt=1, places=alone())
+    outcome = await SCENARIO.outcome(
+        Agent(), participants("hi"), attempt=1, places=alone(), name="bot"
+    )
     assert outcome.stop == "agent_failure"
     assert "the answer is not a valid Answer" in outcome.transcript.turns[-1].answer.text
     msgspec.json.decode(msgspec.json.encode(outcome), type=Outcome)  # the journal can read it
@@ -208,7 +220,9 @@ async def test_thinking_tokens_above_the_output_fail_the_turn_not_the_run(build)
         async def conversation(self):
             yield Talking()
 
-    outcome = await SCENARIO.outcome(Agent(), participants("hi"), attempt=1, places=alone())
+    outcome = await SCENARIO.outcome(
+        Agent(), participants("hi"), attempt=1, places=alone(), name="bot"
+    )
     assert outcome.stop == "agent_failure"
     assert "thinking tokens must be from 0 to the output's 2" in str(outcome.verdict)
 
@@ -233,14 +247,18 @@ async def test_a_step_convy_cannot_store_fails_the_turn_not_the_run():
         async def conversation(self):
             yield Talking()
 
-    outcome = await SCENARIO.outcome(Agent(), participants("hi"), attempt=1, places=alone())
+    outcome = await SCENARIO.outcome(
+        Agent(), participants("hi"), attempt=1, places=alone(), name="bot"
+    )
     assert outcome.stop == "agent_failure"
     assert "call 'search': seconds must be a finite number, 0 or more" in str(outcome.verdict)
 
 
 async def test_waiting_for_a_busy_agent_is_not_answer_time():
     agent = FakeAgent(Busy("429", 0.1), "hello")  # every conversation starts the list over
-    outcome = await SCENARIO.outcome(agent, participants("hi"), 1, alone(Patience(first=0.01)))
+    outcome = await SCENARIO.outcome(
+        agent, participants("hi"), 1, alone(Patience(first=0.01)), name="bot"
+    )
     assert outcome.verdict == Verdict((Claim(True, Reason("fine")),))
     assert [turn.answer.text for turn in outcome.transcript.turns] == ["hello", "hello"]
     assert all(turn.seconds < 0.1 for turn in outcome.transcript.turns)
@@ -250,7 +268,7 @@ async def test_an_agent_whose_service_stays_busy_is_not_judged():
     judge = FakeModel(PASS)
     used = Participants(user=FakeUser("hi"), judge=ModelJudge(judge))
     patience = Patience(seconds=0.05, first=0.01, longest=0.01)
-    outcome = await SCENARIO.outcome(FakeAgent(Busy("503")), used, 1, alone(patience))
+    outcome = await SCENARIO.outcome(FakeAgent(Busy("503")), used, 1, alone(patience), name="bot")
     assert outcome.stop == "agent_busy"
     assert outcome.failed()
     assert outcome.verdict == NoVerdict(
@@ -264,7 +282,9 @@ async def test_an_agent_busy_when_a_conversation_opens_is_not_judged():
         def conversation(self):
             raise Busy("no free session")
 
-    outcome = await SCENARIO.outcome(Full(), participants("hi"), attempt=1, places=alone())
+    outcome = await SCENARIO.outcome(
+        Full(), participants("hi"), attempt=1, places=alone(), name="bot"
+    )
     assert outcome.stop == "agent_busy"
     assert outcome.verdict == NoVerdict("the agent's service stayed busy: no free session")
 
@@ -274,7 +294,9 @@ async def test_an_agent_that_cannot_open_a_conversation_fails():
         def conversation(self):
             raise ConnectionError("no session")
 
-    outcome = await SCENARIO.outcome(Closed(), participants("hi"), attempt=1, places=alone())
+    outcome = await SCENARIO.outcome(
+        Closed(), participants("hi"), attempt=1, places=alone(), name="bot"
+    )
     assert outcome.stop == "agent_failure"
     assert outcome.verdict == Failed("[agent error: ConnectionError: no session]")
 
@@ -284,7 +306,9 @@ async def test_an_agent_that_cannot_open_a_conversation_fails():
     [participants(ModelFailure("user down")), participants("hi", judge=ModelFailure("judge down"))],
 )
 async def test_a_failed_model_leaves_no_verdict(used: Participants):
-    outcome = await SCENARIO.outcome(FakeAgent("hello"), used, attempt=1, places=alone())
+    outcome = await SCENARIO.outcome(
+        FakeAgent("hello"), used, attempt=1, places=alone(), name="bot"
+    )
     assert outcome.stop == "model_failure"
     assert isinstance(outcome.verdict, NoVerdict)
 
@@ -304,14 +328,16 @@ class Buggy:
     ],
 )
 async def test_a_bug_in_a_model_is_a_model_failure(used: Participants):
-    outcome = await SCENARIO.outcome(FakeAgent("hello"), used, attempt=1, places=alone())
+    outcome = await SCENARIO.outcome(
+        FakeAgent("hello"), used, attempt=1, places=alone(), name="bot"
+    )
     assert outcome.stop == "model_failure"
     assert outcome.verdict == NoVerdict("buggy: KeyError: 'choices'")
 
 
 async def test_a_judge_answer_without_a_verdict_leaves_no_verdict():
     outcome = await SCENARIO.outcome(
-        FakeAgent("hello"), participants("hi", judge="Looks fine."), 1, alone()
+        FakeAgent("hello"), participants("hi", judge="Looks fine."), 1, alone(), name="bot"
     )
     assert outcome.stop == "model_failure"
     assert outcome.verdict == NoVerdict("the judge did not answer with JSON: Looks fine.")
@@ -323,13 +349,14 @@ async def test_a_judge_reply_that_cannot_be_encoded_leaves_no_verdict(tmp_path):
     service = httpx2.MockTransport(lambda request: httpx2.Response(200, content=content))
     judge = ChatCompletionsModel(JsonEndpoint("https://llm.test", transport=service), "gpt")
     used = Participants(user=FakeUser("hi", UserFinished()), judge=ModelJudge(judge))
-    outcome = await SCENARIO.outcome(FakeAgent("hello"), used, attempt=1, places=alone())
+    outcome = await SCENARIO.outcome(
+        FakeAgent("hello"), used, attempt=1, places=alone(), name="bot"
+    )
     assert outcome.stop == "model_failure"
     started = datetime(2026, 10, 6, tzinfo=UTC)
     spec = RunSpec(
         id="run",
-        agent="bot",
-        version="",
+        agents=(AgentSpec("bot", ""),),
         user="fake",
         judge="gpt",
         k=1,
@@ -350,7 +377,9 @@ async def test_a_judge_with_a_broken_tls_leaves_no_verdict():
         user=FakeUser("hi", UserFinished()),
         judge=ModelJudge(ChatCompletionsModel(endpoint, "gpt")),
     )
-    outcome = await SCENARIO.outcome(FakeAgent("hello"), used, attempt=1, places=alone())
+    outcome = await SCENARIO.outcome(
+        FakeAgent("hello"), used, attempt=1, places=alone(), name="bot"
+    )
     assert outcome.stop == "model_failure"
     assert isinstance(outcome.verdict, NoVerdict)
     assert str(Path("/missing.pem")) in outcome.verdict.error
@@ -371,7 +400,9 @@ async def test_settings_missing_in_an_agent_do_not_leak_keys(tmp_path, monkeypat
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("BOT_URL", raising=False)
     monkeypatch.setenv("BOT_KEY", "sk-SECRET123")
-    outcome = await SCENARIO.outcome(Agent(), participants("hi"), attempt=1, places=alone())
+    outcome = await SCENARIO.outcome(
+        Agent(), participants("hi"), attempt=1, places=alone(), name="bot"
+    )
     assert outcome.stop == "agent_failure"
     assert "url" in str(outcome.verdict)
     assert b"sk-SECRET123" not in msgspec.json.encode(outcome)
@@ -522,7 +553,7 @@ async def test_the_judge_sees_only_requirement_texts_in_order():
     judge = FakeJudge((Claim(True), Claim(False)))
     scenario = Scenario("s", 1, "Ask.", (Requirement("one", True), Requirement("two")))
     result = await scenario.outcome(
-        FakeAgent("hello"), Participants(FakeUser("hi"), judge), 1, alone()
+        FakeAgent("hello"), Participants(FakeUser("hi"), judge), 1, alone(), name="bot"
     )
     assert judge.calls == [(result.transcript, ("one", "two"))]
 
@@ -545,7 +576,7 @@ def test_direct_scoring_rejects_invalid_acceptance_settings(value):
 )
 async def test_invalid_trace_metadata_fails_at_the_agent_boundary(fields: dict[str, Any]):
     answer = Answer("x", **fields)
-    outcome = await SCENARIO.outcome(FakeAgent(answer), participants("hi"), 1, alone())
+    outcome = await SCENARIO.outcome(FakeAgent(answer), participants("hi"), 1, alone(), name="bot")
     assert outcome.stop == "agent_failure"
     assert "the answer is not a valid Answer" in str(outcome.verdict)
     assert outcome.transcript.turns[-1].answer.steps_complete is False

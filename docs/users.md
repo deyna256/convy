@@ -64,7 +64,7 @@ Give each script or replay source a name that identifies its content or revision
 `"refund-log-2026-11-18"`. Convy records this name and refuses to resume a run with a different one.
 The content of external log files is not fingerprinted.
 
-One user object is shared by scenarios and concurrent attempts. Derive dialogue state from the
+One user object is shared by all agents, scenarios and concurrent attempts. Derive dialogue state from the
 supplied transcript, as in the example, rather than keeping one mutable cursor in the user object.
 A stateful per-conversation lifecycle is not part of this interface.
 

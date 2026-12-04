@@ -2,17 +2,22 @@
 
 ## How a run works
 
+A run owns an ordered scenario plan, a fixed set of named agents and shared user/judge
+configuration. One Round executes all k attempts of every agent for a scenario and waits for
+recorded results or errors before the next scenario. Agents run sequentially or concurrently
+within the round. Single-agent runs use the same path.
+
 Each YAML scenario describes a user, a task and a list of claims to check. For each attempt,
 convy opens a fresh conversation. A simulated user talks to the agent. After the conversation
 closes, a judge checks each claim against the dialogue.
 
 ```text
-convy run → RunJournal.play → Bench.run → Scenario.outcome
-                                              ├─ ModelUser ⇄ Conversation
-                                              └─ Judge
+convy run → RunJournal.play → Bench.run → Round.run → Scenario.outcome
+                                                        ├─ ModelUser ⇄ Conversation
+                                                        └─ Judge
 ```
 
-Each run has a folder under `results/<agent>/<run>/`. The journal writes the configuration and
+Each run has a folder under `results/<run>/`. The journal writes the configuration and
 status to `run.json` and appends each completed attempt to `attempts.jsonl`. Reading
 and export work offline from those files.
 
@@ -31,7 +36,7 @@ and the `convy.fakes` module. See [Run from Python](docs/python.md) for a workin
 | `scenario.py` | Load YAML scenarios, play one attempt and score its claims. |
 | `bench.py`, `busy.py` | Schedule attempts, limit and retry requests, and record the run. |
 | `runs.py` | Read saved specifications, statuses and outcomes from journals. |
-| `tables.py` | Export runs as seven related tables, in memory, CSV or JSON Lines. |
+| `tables.py` | Export runs as eight related tables, in memory, CSV or JSON Lines. |
 | `fakes.py` | Provide working agents, models, judges and a journal for tests and examples. |
 
 ## Invariants
@@ -73,12 +78,13 @@ convy follows Yegor Bugayenko's *Elegant Objects* with the Python conventions be
     configuring its encoding.
 
 Conversations keep session state. Fakes, the in-memory journal and the request limiter also
-keep mutable state. Each bench run gets its own limiters.
+keep mutable state. Each bench run gets shared user/judge limiters and a limiter per agent,
+reused across rounds.
 
 ## Saved results
 
 `Run` holds the recorded specification, status and outcomes. `Runs` reads these records without
-changing the files. `Tables` exposes the same observations as seven related tables. The journal
+changing the files. `Tables` exposes the same observations as eight related tables. The journal
 format and export columns are public contracts. Users choose how to analyze and present them.
 [Run format](docs/runs.md#run-format-compatibility) · [Export columns](docs/results.md#tables)
 
@@ -88,8 +94,9 @@ pass-rate threshold. Journals and exports keep the judge's original decisions.
 
 ## Concurrency and retries
 
-`Bench.run` schedules attempts with `asyncio.TaskGroup`. It gives the agent, simulated user and
-judge separate instances of `Places`. The agent holds a place while a conversation is open.
+`Bench.run` executes rounds in order. `Round.run` schedules attempts with `asyncio.TaskGroup`.
+Each agent and the shared simulated user and judge have separate instances of `Places`.
+The agent holds a place while a conversation is open.
 The simulated user and judge hold a place for one request attempt. The judge runs after the
 agent releases its place. Use monotonic time for durations and the event loop's clock for
 request scheduling.
@@ -120,7 +127,7 @@ loading project code.
 
 ## Project code and secrets
 
-A regular CLI run loads `models.py` once per agent. The smoke check uses built-in models.
+A regular CLI run loads `models.py` once for the whole run. The smoke check uses built-in models.
 Project modules run in the convy process and can import other files in their project.
 
 Use `SecretStr` for API keys. Report settings errors by field and message, and omit URL query

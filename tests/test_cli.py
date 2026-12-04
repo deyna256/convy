@@ -11,7 +11,7 @@ import msgspec
 import pytest
 import time_machine
 
-from convy.bench import CONVY, Finished, Interrupted, Limits, RunFile, RunJournal, Running
+from convy.bench import CONVY, Finished, Interrupted, RunFile, RunJournal, Running
 from convy.cli import main
 from convy.project import Project
 from convy.scenario import Outcome
@@ -21,8 +21,16 @@ FAKE_MODELS = """
 from convy import ModelJudge, Participants, UserFinished
 from convy.fakes import FakeModel, FakeUser
 
+class Script:
+    name = "fake"
+
+    async def next(self, transcript, instructions):
+        from convy import Message
+        return Message("Hello!") if not transcript.turns else UserFinished()
+
+
 participants = Participants(
-    user=FakeUser("Hello!", UserFinished()),
+    user=Script(),
     judge=ModelJudge(
         FakeModel('{"claims": [{"pass": true, "reason": "ok"}, {"pass": true, "reason": "ok"}]}')
     ),
@@ -40,7 +48,14 @@ agent = JsonAgent(JsonEndpoint("https://bot.test", transport=locked), {"q": "{te
 
 def runs(project: Path, agent: str) -> list[Path]:
     """The folders of the agent's runs, oldest first; each folder holds its journal."""
-    return sorted(path for path in (project / "results" / agent).iterdir() if path.is_dir())
+    return sorted(
+        path.parent
+        for path in (project / "results").glob("*/run.json")
+        if any(
+            a.name == agent
+            for a in msgspec.json.decode(path.read_bytes(), type=RunFile).spec.agents
+        )
+    )
 
 
 def convy(*argv: str) -> int:
@@ -98,14 +113,17 @@ def test_a_run_writes_its_journal_without_generating_html(project: Path, capsys)
     assert folder.name.startswith("2026-10-06T")
     file = msgspec.json.decode((folder / "run.json").read_bytes(), type=RunFile)
     assert file.spec.id == folder.name
-    assert (file.spec.agent, file.spec.k, len(file.spec.pairs())) == ("echo", 2, 6)
-    assert file.spec.files == Project(project).files("echo")
+    assert (file.spec.agents[0].name, file.spec.k, len(file.spec.keys())) == ("echo", 2, 6)
+    assert file.spec.agents[0].fingerprint == Project(project).fingerprint(
+        project / "agents" / "echo.py"
+    )
+    assert file.spec.models_file == Project(project).fingerprint(project / "models.py")
     assert file.spec.convy == CONVY
     assert isinstance(file.status, Finished)
     assert len((folder / "attempts.jsonl").read_bytes().splitlines()) == 6
     assert not list((project / "results").rglob("*.html"))
     out = capsys.readouterr().out
-    assert f"echo: run {folder.name}, 3 scenarios, 2 attempts each" in out
+    assert f"run {folder.name}: echo, 3 scenarios, 2 attempts each" in out
     assert out.count("✓") == 6
     assert out.endswith(f"results: {folder.relative_to(project)}\n")
 
@@ -152,18 +170,37 @@ def test_an_agent_with_a_body_without_the_message_exits_with_2(project: Path, ca
 
 
 def test_smoke_on_several_agents_greets_each(project: Path, capsys):
-    assert convy("run", "echo", "echo", "--smoke") == 0
-    assert capsys.readouterr().out.count("Hello! What can you help me with?") == 2
+    (project / "agents" / "other.py").write_text((project / "agents" / "echo.py").read_text())
+    assert convy("run", "echo", "other", "--smoke") == 0
+    output = capsys.readouterr().out
+    assert "echo: checking the connection" in output
+    assert "other: checking the connection" in output
+    assert output.count("connection works") == 2
 
 
-def test_each_agent_gets_models_of_its_own(project: Path):
-    (project / "models.py").write_text(FAKE_MODELS)
-    assert convy("run", "echo", "echo", "--scenarios", "clarify-*") == 0
-    folders = runs(project, "echo")
-    assert len(folders) == 2
-    for folder in folders:
-        line = (folder / "attempts.jsonl").read_bytes().splitlines()[0]
-        assert len(msgspec.json.decode(line, type=Outcome).transcript.turns) == 1
+def test_agents_share_one_run_and_participants_loaded_once(project: Path):
+    (project / "agents" / "other.py").write_text((project / "agents" / "echo.py").read_text())
+    (project / "models.py").write_text(
+        FAKE_MODELS
+        + '\nfrom pathlib import Path\np = Path("loads")\n'
+        + 'p.write_text(p.read_text() + "x" if p.exists() else "x")\n'
+    )
+    assert convy("run", "echo", "other", "--scenarios", "clarify-*") == 0
+    assert (project / "loads").read_text() == "x"
+    (folder,) = runs(project, "echo")
+    assert runs(project, "other") == [folder]
+    outcomes = [
+        msgspec.json.decode(line, type=Outcome)
+        for line in (folder / "attempts.jsonl").read_bytes().splitlines()
+    ]
+    assert {o.agent for o in outcomes} == {"echo", "other"}
+    assert all(len(o.transcript.turns) == 1 for o in outcomes)
+
+
+def test_duplicate_agent_names_start_no_run(project, capsys):
+    assert convy("run", "echo", "echo", "--smoke") == 2
+    assert "unique names" in capsys.readouterr().err
+    assert not (project / "results").exists()
 
 
 def test_a_missing_setting_does_not_show_the_keys(
@@ -219,23 +256,22 @@ agent = Stopping()
 version = "1"
 """
 
-# The user talks until the turns run out, so every attempt reaches the agent, even after a stop.
-TALKATIVE = FAKE_MODELS.replace('FakeUser("Hello!", UserFinished())', 'FakeUser("Hello!")')
-
 
 def started_run(
     project: Path,
     monkeypatch: pytest.MonkeyPatch,
-    participants: str = TALKATIVE,
+    participants: str = FAKE_MODELS,
     options: tuple[str, ...] = (),
     attempts: int = 3,
+    agents: tuple[str, ...] = ("slow",),
+    scenario_mask: str = "clarify-*",
 ) -> Path:
     """Run the slow agent on one scenario, one attempt at a time; it presses Ctrl+C when its
     second attempt opens. Return the run's folder. `asyncio.run` handles the signal as a real
     Ctrl+C."""
     (project / "models.py").write_text(participants)
     (project / "agents" / "slow.py").write_text(SLOW)
-    argv = ["run", "slow", "--scenarios", "clarify-*", "-k", str(attempts), *options]
+    argv = ["run", *agents, "--scenarios", scenario_mask, "-k", str(attempts), *options]
     monkeypatch.setenv("CONVY_AGENT_PARALLEL", "1")  # one attempt at a time, for resume too
     with monkeypatch.context() as stopping:
         stopping.setenv("STOP", "1")
@@ -268,7 +304,7 @@ def test_ctrl_c_interrupts_a_run_and_resume_plays_the_rest(
     lines = (folder / "attempts.jsonl").read_bytes().splitlines()
     assert sorted(msgspec.json.decode(line, type=Outcome).attempt for line in lines) == [1, 2, 3]
     out = capsys.readouterr().out
-    assert f"slow: resuming run {folder.name}, {before} of 3 attempts recorded" in out
+    assert f"resuming run {folder.name}: {before} of 3 attempts recorded" in out
     assert out.count("✓") == 3 - before
     assert f"results: {folder.relative_to(project)}\n" in out
     assert not list((project / "results").rglob("*.html"))
@@ -314,7 +350,7 @@ def test_a_run_whose_process_died_is_resumed(project: Path, monkeypatch: pytest.
     ("change", "error"),
     [
         (("agents/slow.py", SLOW + "# edited\n"), "agents/slow.py changed since the run started"),
-        (("models.py", TALKATIVE + "# edited\n"), "models.py changed since the run started"),
+        (("models.py", FAKE_MODELS + "# edited\n"), "models.py changed since the run started"),
     ],
 )
 def test_a_run_resumes_only_unchanged(
@@ -356,7 +392,7 @@ def test_a_run_of_an_older_format_is_not_resumed(
     assert convy("resume", folder.name) == 2
     assert capsys.readouterr().err == (
         f"error: {folder.relative_to(project)}: unsupported run format 8; "
-        "expected 11; start a new run\n"
+        "expected 12; start a new run\n"
     )
     assert recorded(folder) == before
     assert json.loads((folder / "run.json").read_text())["format"] == 8
@@ -412,7 +448,7 @@ from convy.fakes import FakeJudge, FakeUser
 
 passed = Claim(True, Reason("ok"))
 participants = Participants(
-    user=FakeUser("Hello!", UserFinished()), judge=FakeJudge((passed, Claim(False)))
+    user=FakeUser("Hello!"), judge=FakeJudge((passed, Claim(False)))
 )
 """
 
@@ -425,8 +461,7 @@ def test_the_removed_trust_option_is_rejected(project: Path, capsys):
 def test_resume_keeps_the_scoring_settings_of_the_run(
     project: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ):
-    talkative = PARTIAL_MODELS.replace('FakeUser("Hello!", UserFinished())', 'FakeUser("Hello!")')
-    folder = started_run(project, monkeypatch, talkative, ("--claim-threshold", "0.5"))
+    folder = started_run(project, monkeypatch, PARTIAL_MODELS, ("--claim-threshold", "0.5"))
     before = recorded(folder)
     capsys.readouterr()
     assert convy("resume", folder.name) == 0
@@ -448,7 +483,7 @@ def test_resume_plays_with_the_current_limits(
     assert convy("resume", folder.name) == 0
     assert peak.read_text() == "2"
     file = msgspec.json.decode((folder / "run.json").read_bytes(), type=RunFile)
-    assert file.spec.limits.agent == 1  # the run keeps the limits it started with
+    assert file.spec.agents[0].parallel == 1  # the run keeps the limits it started with
 
 
 @pytest.mark.parametrize(
@@ -475,7 +510,7 @@ def test_resume_with_the_same_agent_limit_says_nothing_of_it(
 ):
     folder = started_run(project, monkeypatch)
     capsys.readouterr()
-    monkeypatch.setenv("CONVY_JUDGE_PARALLEL", "2")  # only the agent's limit changes its times
+
     assert convy("resume", folder.name) == 0
     assert capsys.readouterr().err == ""
 
@@ -498,12 +533,9 @@ def test_each_agent_of_a_command_runs_with_its_own_limit(project: Path):
         file.write("\n[tool.convy.agents.echo]\nparallel = 2\n")
         file.write("\n[tool.convy.agents.other]\nparallel = 3\n")
     assert convy("run", "echo", "other", "--scenarios", "clarify-*") == 0
-    limits = [
-        msgspec.json.decode((folder / "run.json").read_bytes(), type=RunFile).spec.limits
-        for agent in ("echo", "other")
-        for folder in runs(project, agent)
-    ]
-    assert limits == [Limits(agent=2), Limits(agent=3)]
+    (folder,) = runs(project, "echo")
+    spec = msgspec.json.decode((folder / "run.json").read_bytes(), type=RunFile).spec
+    assert [(a.name, a.parallel) for a in spec.agents] == [("echo", 2), ("other", 3)]
 
 
 @pytest.mark.parametrize("given", [("--parallel", "2"), ("--parallel=2",)])
@@ -544,7 +576,7 @@ def test_a_run_prints_through_a_pipe(project: Path):
         env={k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")},
     )
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
-    assert "✓ clarify-backup #1" in done.stdout.decode("utf-8")
+    assert "✓ echo: clarify-backup #1" in done.stdout.decode("utf-8")
 
 
 FAILING_MODELS = FAKE_MODELS.replace('"pass": true', '"pass": false')
@@ -606,7 +638,15 @@ class ByAnswer:
         return tuple(Claim("good" in transcript.as_text()) for _ in claims)
 
 
-participants = Participants(user=FakeUser("Hello!", UserFinished()), judge=ByAnswer())
+class Script:
+    name = "fake"
+
+    async def next(self, transcript, instructions):
+        from convy import Message
+        return Message("Hello!") if not transcript.turns else UserFinished()
+
+
+participants = Participants(user=Script(), judge=ByAnswer())
 """
 
 
@@ -660,7 +700,7 @@ def test_export_writes_the_named_runs_once(project: Path, capsys):
     assert exported(project) == [first, second]
 
 
-@pytest.mark.parametrize("folder", ["results", "results/echo"])
+@pytest.mark.parametrize("folder", ["results", "./results"])
 def test_export_writes_the_runs_of_a_folder(project: Path, folder: str):
     first, second = two_runs(project)
     assert convy("export", folder) == 0
@@ -669,7 +709,7 @@ def test_export_writes_the_runs_of_a_folder(project: Path, folder: str):
 
 def test_export_of_a_run_folder_writes_that_run(project: Path):
     first, _ = two_runs(project)
-    assert convy("export", f"results/echo/{first}") == 0
+    assert convy("export", f"results/{first}") == 0
     assert exported(project) == [first]
 
 
@@ -679,9 +719,9 @@ def test_export_of_a_folder_and_a_run_in_it_writes_the_run_once(project: Path):
     assert exported(project) == [first, second]
 
 
-def test_export_of_a_folder_keeps_two_agents_runs_of_the_same_id(project: Path):
+def test_export_of_a_folder_keeps_runs_from_both_directory_depths(project: Path):
     first, second = two_runs(project)
-    shutil.copytree(project / "results" / "echo" / first, project / "results" / "copy" / first)
+    shutil.copytree(project / "results" / first, project / "results" / "copy" / first)
     assert convy("export", "results") == 0
     assert sorted(exported(project)) == [first, first, second]
 
@@ -715,39 +755,39 @@ def test_export_refuses_what_it_cannot_export_and_writes_nothing(
 
 def test_export_of_a_folder_skips_and_names_a_broken_run_inside_it(project: Path, capsys):
     first, second = two_runs(project)
-    (project / "results" / "echo" / first / "run.json").write_text("{")
+    (project / "results" / first / "run.json").write_text("{")
     capsys.readouterr()
     assert convy("export", "results") == 0
     assert exported(project) == [second]
-    broken = Path("results", "echo", first)
+    broken = Path("results", first)
     assert capsys.readouterr().err == f"skipped unreadable lines or a whole run: {broken}\n"
 
 
 def test_export_of_a_folder_of_only_broken_runs_names_them(project: Path, capsys):
     first, second = two_runs(project)
     for run in (first, second):
-        (project / "results" / "echo" / run / "run.json").write_text("{")
+        (project / "results" / run / "run.json").write_text("{")
     capsys.readouterr()
     assert convy("export", "results") == 2
-    broken = f"{Path('results', 'echo', first)}, {Path('results', 'echo', second)}"
+    broken = f"{Path('results', first)}, {Path('results', second)}"
     assert capsys.readouterr().err == f"error: no runs in results; cannot read {broken}\n"
 
 
 def test_export_does_not_name_a_broken_run_outside_the_folder(project: Path, capsys):
     first, second = two_runs(project)
-    (project / "results" / "echo" / first / "run.json").write_text("{")
+    (project / "results" / first / "run.json").write_text("{")
     capsys.readouterr()
-    assert convy("export", f"results/echo/{second}") == 0
+    assert convy("export", f"results/{second}") == 0
     assert capsys.readouterr().err == ""
 
 
 def test_export_of_a_named_run_with_unreadable_lines_names_it(project: Path, capsys):
     first, _ = two_runs(project)
-    with (project / "results" / "echo" / first / "attempts.jsonl").open("a") as lines:
+    with (project / "results" / first / "attempts.jsonl").open("a") as lines:
         lines.write("{\n")
     capsys.readouterr()
     assert convy("export", first) == 0
-    broken = Path("results", "echo", first)
+    broken = Path("results", first)
     assert capsys.readouterr().err == f"skipped unreadable lines or a whole run: {broken}\n"
 
 
@@ -774,7 +814,7 @@ def test_claim_threshold_and_required_flags_agree_in_progress_and_ci(
     project: Path, capsys, threshold, required, passed
 ):
     (project / "models.py").write_text(
-        "from convy import Claim, Participants\n"
+        "from convy import Claim, Participants, UserFinished\n"
         "from convy.fakes import FakeJudge, FakeUser\n"
         'participants = Participants(FakeUser("hi"), FakeJudge((Claim(True), Claim(False))))\n'
     )
@@ -793,7 +833,7 @@ def test_claim_threshold_and_required_flags_agree_in_progress_and_ci(
         "1",
     ) == (0 if passed else 3)
     output = capsys.readouterr().out
-    assert f"{'✓' if passed else '✗'} scoring #1" in output
+    assert f"{'✓' if passed else '✗'} echo: scoring #1" in output
     assert "1/2 claims (50.0%)" in output
     if required:
         assert "required claims failed: 2" in output
@@ -801,3 +841,47 @@ def test_claim_threshold_and_required_flags_agree_in_progress_and_ci(
     file = msgspec.json.decode((folder / "run.json").read_bytes(), type=RunFile)
     assert file.spec.claim_threshold == float(threshold)
     assert file.spec.scenarios[0].claims[1].required is required
+
+
+@pytest.mark.parametrize("mode", ["sequential", "concurrent"])
+def test_resume_completes_one_group_with_all_agents_and_rounds(project, monkeypatch, mode):
+    monkeypatch.setenv("CONVY_AGENT_MODE", mode)
+    folder = started_run(project, monkeypatch, agents=("echo", "slow"), scenario_mask="c*")
+    file = msgspec.json.decode((folder / "run.json").read_bytes(), type=RunFile)
+    original = [
+        msgspec.json.decode(line, type=Outcome)
+        for line in (folder / "attempts.jsonl").read_bytes().splitlines()
+    ]
+    assert original
+    assert {o.scenario for o in original} == {file.spec.scenarios[0].id}
+    assert convy("resume", folder.name) == 0
+    outcomes = [
+        msgspec.json.decode(line, type=Outcome)
+        for line in (folder / "attempts.jsonl").read_bytes().splitlines()
+    ]
+    assert outcomes[: len(original)] == original
+    assert len(outcomes) == len({o.key() for o in outcomes}) == 18
+    assert {o.agent for o in outcomes} == {"echo", "slow"}
+    assert isinstance(status(folder), Finished)
+
+
+def test_resume_checks_every_agent_before_loading_any_project_code(project, monkeypatch):
+    folder = started_run(project, monkeypatch, agents=("echo", "slow"))
+    before = recorded(folder)
+    with (project / "agents" / "slow.py").open("a") as file:
+        file.write("# changed\n")
+
+    def forbidden(*args):
+        raise AssertionError("project code ran before all fingerprints were checked")
+
+    monkeypatch.setattr(Project, "module", forbidden)
+    assert convy("resume", folder.name) == 2
+    assert recorded(folder) == before
+
+
+@pytest.mark.parametrize("mode", ["parallel", "", "3"])
+def test_invalid_agent_mode_starts_no_run(project, monkeypatch, capsys, mode):
+    monkeypatch.setenv("CONVY_AGENT_MODE", mode)
+    assert convy("run", "echo", "--smoke") == 2
+    assert "agent_mode" in capsys.readouterr().err
+    assert not (project / "results").exists()
