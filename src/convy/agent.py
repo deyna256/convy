@@ -19,12 +19,6 @@ class Message(Struct, frozen=True):
     text: str
 
 
-class Reported(Struct, frozen=True, tag="reported"):
-    """Text the agent reported; it may be empty, as a search that found nothing."""
-
-    text: str
-
-
 class NotReported(Struct, frozen=True, tag="not_reported"):
     """The agent did not report this: a text, or a count of tokens."""
 
@@ -94,8 +88,8 @@ class Call(Struct, frozen=True, tag="call", kw_only=True):
     seconds: float
     kind: Literal["model", "tool"]
     usage: Usage | NoUsage = NoUsage()
-    sent: Reported | NotReported = NotReported()
-    received: Reported | NotReported = NotReported()
+    sent: str | NotReported = NotReported()
+    received: str | NotReported = NotReported()
 
     def __post_init__(self) -> None:
         if not self.name.strip():

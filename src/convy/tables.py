@@ -12,7 +12,7 @@ from typing import Any, Literal
 import msgspec
 from msgspec import Struct
 
-from convy.agent import Call, NotReported, NoUsage, Reported, Thought, Usage
+from convy.agent import Call, NotReported, NoUsage, Thought, Usage
 from convy.bench import Finished, Interrupted, Running
 from convy.dialog import (
     Claim,
@@ -424,9 +424,9 @@ class Tables(Struct, frozen=True):
             case NotReported():
                 return None
 
-    def text(self, text: Reported | NotReported) -> str | None:
+    def text(self, text: str | NotReported) -> str | None:
         match text:
-            case Reported(text=said):
-                return said
+            case str():
+                return text
             case NotReported():
                 return None

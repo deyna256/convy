@@ -19,12 +19,17 @@ agent and convy versions, limits, scoring settings, and hashes of `agents/<agent
 
 ## Run format compatibility
 
-The current run format is 10. Older standalone HTML reports still open. To resume or
+The current run format is 11. Older standalone HTML reports still open. To resume or
 export an older run, use a convy version that supports its format. To start fresh with this
 version, remove `trust` from run settings and return judge decisions as `Claim(passed, reason)`.
 `Confidence`, `NoConfidence` and `Claim.confidence` are no longer supported.
 Format 9 runs retain their original confidence-based scores in their saved HTML reports;
 this version does not reinterpret or resume them.
+
+Format 11 stores `Call.sent` and `Call.received` directly as strings or `NotReported`.
+Replace `Reported(text)` with `text` in agent adapters. An empty string remains a reported
+value; `NotReported()` means the agent supplied no value. Format 10 journals are not read or
+resumed by this version; use the version that wrote them.
 
 ## Python names and project configuration
 

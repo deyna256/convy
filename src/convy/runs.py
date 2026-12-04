@@ -20,8 +20,8 @@ class RunFormat(Struct, frozen=True):
     format: int
 
     def __post_init__(self) -> None:
-        if self.format != 10:
-            raise ValueError(f"unsupported run format {self.format}; expected 10; start a new run")
+        if self.format != 11:
+            raise ValueError(f"unsupported run format {self.format}; expected 11; start a new run")
 
 
 class Run(Struct, frozen=True):
@@ -34,7 +34,7 @@ class Run(Struct, frozen=True):
     status: Status
     outcomes: tuple[Outcome, ...]
     unreadable: int = 0
-    format: Literal[10] = 10
+    format: Literal[11] = 11
 
     def done(self) -> frozenset[Pair]:
         """The attempts the run has recorded."""

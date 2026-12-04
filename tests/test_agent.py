@@ -216,3 +216,18 @@ def test_a_stored_call_requires_an_explicit_kind():
     del written["kind"]
     with pytest.raises(msgspec.ValidationError, match="missing required field `kind`"):
         msgspec.json.decode(msgspec.json.encode(written), type=Call)
+
+
+@pytest.mark.parametrize("text", ["", "payload", NotReported()])
+def test_call_text_round_trips_without_wrappers(text: str | NotReported):
+    call = Call(kind="tool", name="search", started=WHEN, seconds=0, sent=text, received=text)
+    stored = msgspec.json.decode(msgspec.json.encode(call), type=Call)
+    assert stored.sent == stored.received == text
+
+
+@pytest.mark.parametrize("text", [None, 42, {"type": "reported", "text": "old"}])
+def test_stored_call_text_rejects_non_strings_and_old_wrappers(text):
+    written = msgspec.to_builtins(Call(kind="tool", name="search", started=WHEN, seconds=0))
+    written["sent"] = text
+    with pytest.raises(msgspec.ValidationError):
+        msgspec.json.decode(msgspec.json.encode(written), type=Call)

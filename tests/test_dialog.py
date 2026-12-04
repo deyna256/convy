@@ -4,7 +4,7 @@ from typing import Any
 import msgspec
 import pytest
 
-from convy.agent import Answer, Call, Message, Reported, Thought
+from convy.agent import Answer, Call, Message, Thought
 from convy.dialog import (
     CheckedJudge,
     Claim,
@@ -30,8 +30,8 @@ LOOKED_UP = Answer(
             name="crm",
             started=datetime(2026, 10, 20, 12, 0, tzinfo=UTC),
             seconds=1,
-            sent=Reported("customer 7"),
-            received=Reported("vip"),
+            sent="customer 7",
+            received="vip",
         ),
     ),
 )

@@ -351,7 +351,7 @@ def test_a_run_of_an_older_format_is_not_resumed(
     assert convy("resume", folder.name) == 2
     assert capsys.readouterr().err == (
         f"error: {folder.relative_to(project)}: unsupported run format 8; "
-        "expected 10; start a new run\n"
+        "expected 11; start a new run\n"
     )
     assert recorded(folder) == before
     assert json.loads((folder / "run.json").read_text())["format"] == 8

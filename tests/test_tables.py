@@ -19,7 +19,7 @@ from convy import (
     Table,
     Tables,
 )
-from convy.agent import Answer, Call, Message, NoUsage, Reported, Thought, Usage
+from convy.agent import Answer, Call, Message, NoUsage, Thought, Usage
 from convy.bench import Files, Finished, Interrupted, Limits, Running, RunSpec
 from convy.dialog import (
     Claim,
@@ -62,8 +62,8 @@ CALL = Call(
     started=DAY,
     seconds=0.5,
     usage=Usage(10, 2, cache_read=4),
-    sent=Reported("order 7"),
-    received=Reported(""),
+    sent="order 7",
+    received="",
 )
 SILENT = Call(
     kind="model", name="gpt", started=DAY, seconds=0.1
@@ -123,7 +123,7 @@ def test_a_run_row_holds_every_value_of_its_spec_and_status():
         judge_per_minute=30,
         agent_file="aa",
         models_file="bb",
-        format=10,
+        format=11,
         path="bot/2026-10-06T00-00-00_ab12",
         unreadable=0,
     )
@@ -492,9 +492,8 @@ COLUMNS = {  # (class, field): the columns it fills; () for a field that only ho
     ("Call", "started"): ("steps.started",),
     ("Call", "seconds"): ("steps.seconds",),
     ("Call", "usage"): (),
-    ("Call", "sent"): (),
-    ("Call", "received"): (),
-    ("Reported", "text"): ("steps.sent", "steps.received"),
+    ("Call", "sent"): ("steps.sent",),
+    ("Call", "received"): ("steps.received",),
 }
 CHILDREN = ("scenarios", "claims", "attempts", "decisions", "answers", "steps")
 KEYS = {  # copied from the parent row, or a position from 1: no field of their own

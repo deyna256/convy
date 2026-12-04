@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from convy.agent import Answer, Call, Message, Reported, Thought, Usage
+from convy.agent import Answer, Call, Message, Thought, Usage
 from convy.bench import Finished, RunJournal, RunSpec
 from convy.dialog import Claim, Failed, NoVerdict, Transcript, Turn, Verdict
 from convy.runs import Runs
@@ -69,7 +69,7 @@ def journal(
     return written
 
 
-@pytest.mark.parametrize("format", [1, 2, 3, 4, 5, 6, 7, 8, 9, 11])
+@pytest.mark.parametrize("format", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12])
 def test_unsupported_runs_are_rejected_without_changing_their_files(tmp_path, format):
     written = journal(tmp_path, "bot", "1", 1, outcome("a", PASSED))
     folder = written.folder()
@@ -87,7 +87,7 @@ def test_unsupported_runs_are_rejected_without_changing_their_files(tmp_path, fo
 def test_runs_read_back_what_journals_wrote(tmp_path):
     steps = (
         Thought("plan"),
-        Call(kind="tool", name="search", started=DAY, seconds=1.5, received=Reported("")),
+        Call(kind="tool", name="search", started=DAY, seconds=1.5, received=""),
     )
     turn = Turn(
         Message("hi"), Answer("hello", Usage(10, 5, cache_read=4), steps, steps_complete=True), 2.0

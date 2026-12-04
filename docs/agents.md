@@ -228,7 +228,7 @@ steps before passing the dialogue to the simulated user or judge.
 ```python
 from datetime import UTC, datetime
 
-from convy import Answer, Call, Reported, Thought, Usage
+from convy import Answer, Call, Thought, Usage
 
 return Answer(
     text,
@@ -240,8 +240,8 @@ return Answer(
             name="get_order",
             started=datetime(2026, 10, 20, 12, 0, 1, tzinfo=UTC),
             seconds=1.2,
-            sent=Reported("1042"),
-            received=Reported('{"status": "damaged"}'),
+            sent="1042",
+            received='{"status": "damaged"}',
         ),
     ),
 )
@@ -251,7 +251,7 @@ return Answer(
   including search. convy does not infer it from the name or token usage.
 - `started` is when a call started, by the agent's own clock, with a time zone:
   `datetime.now(UTC)`, or the start of a span from your tracer. `seconds` is how long it took.
-- `usage`, `sent` and `received` are optional. `Reported("")` is text that was empty, such as a
+- `usage`, `sent` and `received` are optional. `""` is text that was empty, such as a
   search that found nothing; `NotReported()`, the default, is text you did not give.
 - convy stores the steps as you give them without reconciling their time or tokens with the
   answer: calls may overlap or be missing, and their clock is the agent's. An invalid call kind,
