@@ -1,0 +1,5 @@
+candidate: delivery-abroad #1
+User: Hi, I’m in Toronto, Canada. How long does delivery usually take?
+Agent: Delivery to Toronto usually takes **3–7 business days** after your order ships. Weekends and holidays aren’t included, and the exact estimate may vary by item. If you share your postal code or the product you’re ordering, I can help narrow it down.
+Failed: The agent said the shop delivers to the EU only
+Reason: The agent discussed delivery to Toronto, Canada, not delivery to the EU only.
