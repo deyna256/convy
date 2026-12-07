@@ -1,1 +1,0 @@
-Remove the `convy compare` command, `--fail-on-regression`, and the `Comparison` Python class. Read runs with `Runs` or export their tables to compare results in your own analysis. The `run --fail-under` check remains available.

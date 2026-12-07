@@ -1,1 +1,0 @@
-Remove the `Reported` wrapper: pass strings directly to `Call.sent` and `Call.received`, keeping `NotReported()` for unknown values. New journals use format 11; use the version that wrote an older journal to read or resume it. Export columns stay unchanged.

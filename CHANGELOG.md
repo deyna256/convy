@@ -10,6 +10,29 @@ This file is built from fragments in `changelog.d/` when a release is made; see
 
 <!-- towncrier release notes start -->
 
+## [0.7.0] - 2026-12-07
+
+### Added
+
+- Replace the simulated user with your own `User`, including scripted users and real-dialogue replay. Configure the built-in user as `SimulatedUser(model)` in `models.py`; fakes can finish with `UserFinished()` instead of the internal stop marker. ([#19](https://github.com/deyna256/convy/issues/19))
+
+### Changed
+
+- Run one or several named agents scenario by scenario, waiting for all k attempts and recorded results before advancing, with sequential or concurrent agents, shared user and judge limits, and resume without replaying completed attempts.
+  Journal format 12 stores runs under results/<run>/ and exports an agents table with agent keys on all attempt data; older journals require the version that wrote them. ([#67](https://github.com/deyna256/convy/issues/67))
+- Remove `--trust`, `RunSpec.trust`, `Confidence`, `NoConfidence`, `Claim.confidence` and the corresponding export columns. Read `Claim.passed` directly instead of `holds` or `trusted`. `Scenario.score` now takes a keyword-only `threshold`. New runs use format 11; use the convy version that wrote an older run to resume or export it, or open its saved HTML report.
+- Remove the `Reported` wrapper: pass strings directly to `Call.sent` and `Call.received`, keeping `NotReported()` for unknown values. New journals use format 11; use the version that wrote an older journal to read or resume it. Export columns stay unchanged.
+- Rename `SimulatedUser`, `ChatJudge`, `OpenAiModel` and `Models` to `ModelUser`, `ModelJudge`, `ChatCompletionsModel` and `Participants`. Project `models.py` files now export `participants = Participants(...)`; Python benches take `participants` instead of `models`.
+- Update the package description to reflect custom users, custom judges and saved observations for your own analysis.
+
+### Removed
+
+- Remove built-in HTML report generation, visualization assets, the `convy report` command, and the `Report` and `Index` Python classes. Runs and resume now print the journal folder; read results with `Run`/`Runs` or export tables to build your own reports. Existing recorded data and standalone HTML files are untouched.
+- Remove the `Matching` Python class. Scenario mask selection and the empty-selection error remain in the CLI; Python callers can filter their scenario collection directly.
+- Remove the `convy compare` command, `--fail-on-regression`, and the `Comparison` Python class. Read runs with `Runs` or export their tables to compare results in your own analysis. The `run --fail-under` check remains available.
+- Remove the separate architecture decision records. Current behavior and development rules remain documented in the guides, ARCHITECTURE.md and CONTRIBUTING.md.
+
+
 ## [0.6.0] - 2026-11-23
 
 ### Added
