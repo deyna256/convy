@@ -1,6 +1,6 @@
 [project]
 name = "convy"
-version = "0.6.0"
+version = "0.7.0"
 description = "Test conversational AI agents with your own users and judges. Save dialogues, decisions and resource usage for your own analysis."
 keywords = [
     "llm", "agents", "ai-agents", "evaluation", "llm-evaluation", "agent-evaluation", "testing",
