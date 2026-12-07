@@ -26,6 +26,38 @@ Use `runs.run("7ad8")` to select a run by full ID or unique suffix. Each `Run` h
 Iteration skips unreadable runs and individual unreadable attempts. Reading leaves the files
 untouched. See [supported run formats](runs.md#run-format-compatibility).
 
+## Inspect failed claims
+
+To see failed claims alongside the actual conversation, save this as `inspect_failures.py`
+in your benchmark project and run `uv run python inspect_failures.py`:
+
+```python
+from pathlib import Path
+
+from convy import Reason, Runs, Verdict
+
+for run in Runs(Path("results")):
+    scenarios = {scenario.id: scenario for scenario in run.spec.scenarios}
+    for attempt in run.outcomes:
+        match attempt.verdict:
+            case Verdict(claims=claims) if any(not claim.passed for claim in claims):
+                print(f"{run.spec.id}: {attempt.agent} / {attempt.scenario} #{attempt.attempt}")
+                for requirement, claim in zip(
+                    scenarios[attempt.scenario].claims, claims, strict=True
+                ):
+                    if not claim.passed:
+                        print("Failed:", requirement.text)
+                        match claim.reason:
+                            case Reason(text=reason):
+                                print("Reason:", reason)
+                print(attempt.transcript.as_text())
+```
+
+This prints each failed requirement, its reason when provided, and the same attempt's dialogue.
+An attempt can have failed claims yet pass the run's claim threshold; this example prints
+those claims too. Agent errors and attempts without a verdict remain in the journal and
+are not printed by this example.
+
 ## Tables
 
 ```python
