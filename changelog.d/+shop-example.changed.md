@@ -1,1 +1,0 @@
-Add baseline and candidate agents to the shop example. Configure their shared model in `.env`, run both against the same scenarios and read a failed attempt with `show_failure.py`. Clarify the delivery scenario's claim to reject promises of delivery to Canada and unverified workarounds.

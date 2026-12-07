@@ -10,6 +10,18 @@ This file is built from fragments in `changelog.d/` when a release is made; see
 
 <!-- towncrier release notes start -->
 
+## [0.7.1] - 2026-12-07
+
+### Added
+
+- Add real GPT Luna shop run journals, the original terminal recording and a short GIF and MP4 demonstration. Include all six scenarios and note questionable judge decisions alongside the saved results.
+
+### Changed
+
+- Add baseline and candidate agents to the shop example. Configure their shared model in `.env`, run both against the same scenarios and read a failed attempt with `show_failure.py`. Clarify the delivery scenario's claim to reject promises of delivery to Canada and unverified workarounds.
+- Shorten the README, show a real shop run and link directly to its test, failed conversation and full results. Document how to run the example and inspect failed claims.
+
+
 ## [0.7.0] - 2026-12-07
 
 ### Added
