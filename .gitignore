@@ -13,6 +13,8 @@ htmlcov/
 # Environment
 .venv
 /.env
+/examples/shop/.env
+/examples/shop/results/*
 
 # Local working documents: research, drafts, development plans
 /.local/

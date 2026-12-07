@@ -2,17 +2,92 @@
 
 import asyncio
 import re
+import subprocess
+import sys
+from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
+from types import SimpleNamespace
 
+import httpx2
 import msgspec
 import pytest
 
 import convy
 from convy.bench import RunFile
 from convy.fakes import Echo, MemoryJournal
+from convy.project import Project
 
 PYTHON = (Path(__file__).parents[1] / "docs" / "python.md").read_text(encoding="utf-8")
+
+
+async def test_shop_builds_keep_their_own_prompts_and_histories(monkeypatch: pytest.MonkeyPatch):
+    shop = Path(__file__).parents[1] / "examples" / "shop"
+    requests = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requests.append(msgspec.json.decode(request.content))
+        return httpx2.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "Hello"}}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 1},
+            },
+        )
+
+    endpoint = convy.JsonEndpoint("https://shop.test/chat", transport=httpx2.MockTransport(reply))
+    monkeypatch.setitem(sys.modules, "gateway", SimpleNamespace(MODEL="test", gateway=endpoint))
+    monkeypatch.syspath_prepend(str(shop))
+    monkeypatch.setenv("SHOP_BOT_BUILD", "1.0")
+    project = Project(shop)
+    monkeypatch.setitem(sys.modules, "agents.shop_bot", project.module(shop / "agents/shop_bot.py"))
+    baseline = project.agent("baseline")
+    candidate = project.agent("candidate")
+    assert (baseline.version, candidate.version) == ("1.0", "1.1")
+
+    async with baseline.agent.conversation() as first, candidate.agent.conversation() as second:
+        await first.answer(convy.Message("Hello"))
+        await second.answer(convy.Message("Hello"))
+        await first.answer(convy.Message("Again"))
+
+    assert "EU only" in requests[0]["messages"][0]["content"]
+    assert "EU only" not in requests[1]["messages"][0]["content"]
+    assert requests[2]["messages"][0] == requests[0]["messages"][0]
+    assert [len(request["messages"]) for request in requests] == [2, 2, 4]
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_shop_failure_reader_uses_saved_results(tmp_path: Path, passed):
+    scenario = convy.Scenario("delivery", 2, "Ask about Canada", (convy.Requirement("EU only"),))
+    spec = convy.RunSpec(
+        id="example",
+        agents=(convy.AgentSpec("candidate"),),
+        user="script",
+        judge="test",
+        k=1,
+        turn_timeout=10,
+        scenarios=(scenario,),
+        started=datetime.now().astimezone(),
+    )
+    journal = convy.RunJournal(tmp_path / "results", spec)
+    journal.create()
+    transcript = convy.Transcript((convy.Turn(convy.Message("Canada?"), convy.Answer("Yes"), 1),))
+    verdict = convy.Verdict((convy.Claim(passed, convy.Reason("The bot offered delivery")),))
+    journal.record(convy.Outcome("delivery", 1, transcript, verdict, "user_stop", "candidate"))
+    script = Path(__file__).parents[1] / "examples" / "shop" / "show_failure.py"
+    output = subprocess.run(
+        [sys.executable, str(script), "example"],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        check=True,
+    ).stdout
+    if passed:
+        assert "No failed claims" in output
+    else:
+        assert "candidate: delivery #1" in output
+        assert "User: Canada?\nAgent: Yes" in output
+        assert "Failed: EU only\nReason: The bot offered delivery" in output
 
 
 @pytest.mark.parametrize("mode", ["sequential", "concurrent"])

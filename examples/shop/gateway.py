@@ -5,16 +5,16 @@ from pydantic_settings import SettingsConfigDict
 
 from convy import Env, JsonEndpoint
 
-MODEL = "openai/gpt-5.6-luna"  # the model behind the bot, the user and the judge
-
 
 class GatewayEnv(Env):
     model_config = SettingsConfigDict(env_prefix="GW_")
     base_url: HttpUrl  # GW_BASE_URL
     api_key: SecretStr  # GW_API_KEY
+    model: str = "openai/gpt-6-luna"  # GW_MODEL; shared by the bot, user and judge
 
 
 gw = GatewayEnv()
+MODEL = gw.model
 gateway = JsonEndpoint(
     f"{str(gw.base_url).rstrip('/')}/chat/completions",
     headers={"Authorization": f"Bearer {gw.api_key.get_secret_value()}"},

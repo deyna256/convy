@@ -3,6 +3,8 @@
 import os
 from contextlib import asynccontextmanager
 
+from msgspec import Struct
+
 from convy import Answer, Message, Usage
 
 from gateway import MODEL, gateway
@@ -23,17 +25,19 @@ if version not in BUILDS:
     raise ValueError(f"SHOP_BOT_BUILD must be one of {', '.join(BUILDS)}")
 
 
-class ShopBot:
+class ShopBot(Struct, frozen=True):
+    prompt: str
+
     @asynccontextmanager
     async def conversation(self):
         async with gateway.connection() as connection:
-            yield ShopChat(connection)
+            yield ShopChat(connection, self.prompt)
 
 
 class ShopChat:
-    def __init__(self, connection):
+    def __init__(self, connection, prompt: str):
         self.connection = connection
-        self.history = [{"role": "system", "content": BUILDS[version]}]
+        self.history = [{"role": "system", "content": prompt}]
 
     async def answer(self, message: Message) -> Answer:
         self.history.append({"role": "user", "content": message.text})
@@ -44,4 +48,4 @@ class ShopChat:
         return Answer(text, Usage(input=usage["prompt_tokens"], output=usage["completion_tokens"]))
 
 
-agent = ShopBot()
+agent = ShopBot(BUILDS[version])
